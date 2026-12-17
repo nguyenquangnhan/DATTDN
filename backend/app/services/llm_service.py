@@ -26,10 +26,14 @@ _gemini_sdk_client = None
 VALID_PROVIDERS = ("gemini", "groq", "openai")
 
 
-def _is_valid_key(key: str | None) -> bool:
+def _clean_key(key: str | None) -> str:
     if not key:
-        return False
-    cleaned = key.strip()
+        return ""
+    return key.strip().strip('"').strip("'").strip()
+
+
+def _is_valid_key(key: str | None) -> bool:
+    cleaned = _clean_key(key)
     if not cleaned or cleaned.lower().startswith("your_"):
         return False
     return True
@@ -116,7 +120,7 @@ def _get_gemini_chat_model():
 
         _gemini_chat_model = ChatGoogleGenerativeAI(
             model=settings.CHAT_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
+            google_api_key=_clean_key(settings.GEMINI_API_KEY),
             temperature=0.3,
             max_output_tokens=4096,
         )
@@ -128,7 +132,7 @@ def _get_gemini_sdk_client():
     if _gemini_sdk_client is None:
         from google import genai
 
-        _gemini_sdk_client = genai.Client(api_key=settings.GEMINI_API_KEY)
+        _gemini_sdk_client = genai.Client(api_key=_clean_key(settings.GEMINI_API_KEY))
     return _gemini_sdk_client
 
 
@@ -137,13 +141,13 @@ def _get_openai_compat_config(provider: str) -> tuple[str, str, str]:
     if provider == "groq":
         return (
             settings.GROQ_BASE_URL.rstrip("/"),
-            settings.GROQ_API_KEY.strip(),
+            _clean_key(settings.GROQ_API_KEY),
             settings.GROQ_MODEL,
         )
     if provider == "openai":
         return (
             settings.OPENAI_BASE_URL.rstrip("/"),
-            settings.OPENAI_API_KEY.strip(),
+            _clean_key(settings.OPENAI_API_KEY),
             settings.OPENAI_MODEL,
         )
     raise ValueError(f"Unsupported OpenAI-compatible provider: {provider}")
@@ -193,7 +197,7 @@ async def generate_chat_completion(
             "Chưa cấu hình API Key nào (GEMINI_API_KEY, GROQ_API_KEY hoặc OPENAI_API_KEY) trong file .env."
         )
 
-    last_error: Exception | None = None
+    errors: list[str] = []
     for provider in providers:
         try:
             if provider == "gemini":
@@ -204,10 +208,10 @@ async def generate_chat_completion(
                 provider, messages, temperature=temperature, max_tokens=max_tokens
             )
         except Exception as e:
-            last_error = e
+            errors.append(f"{provider}: {str(e)[:220]}")
             logger.warning(f"LLM provider '{provider}' failed in chat completion: {e}. Trying next provider...")
 
-    raise RuntimeError(f"Tất cả LLM provider đều thất bại. Lỗi cuối: {last_error}")
+    raise RuntimeError("Tất cả LLM provider đều thất bại: " + " | ".join(errors))
 
 
 # ── Streaming Chat Completion ─────────────────────────────────────────────────
@@ -350,11 +354,16 @@ async def _call_openai_compat_json(
         f"{schema_json}"
     )
 
+    # Groq free tier has a strict per-request token limit (~12k TPM); trim long prompts safely
+    effective_prompt = prompt
+    if provider == "groq" and len(effective_prompt) > 12000:
+        effective_prompt = effective_prompt[:12000] + "\n...[đã rút gọn nội dung để phù hợp giới hạn token]"
+
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": "\n\n".join(sys_parts)},
-            {"role": "user", "content": prompt},
+            {"role": "user", "content": effective_prompt},
         ],
         "temperature": temperature,
         "response_format": {"type": "json_object"},
@@ -389,7 +398,7 @@ async def generate_json_completion(
             "Chưa cấu hình API Key nào (GEMINI_API_KEY, GROQ_API_KEY hoặc OPENAI_API_KEY) trong file .env."
         )
 
-    last_error: Exception | None = None
+    errors: list[str] = []
     for provider in providers:
         try:
             if provider == "gemini":
@@ -407,7 +416,7 @@ async def generate_json_completion(
                 temperature=temperature,
             )
         except Exception as e:
-            last_error = e
+            errors.append(f"{provider}: {str(e)[:220]}")
             logger.warning(f"LLM provider '{provider}' failed in JSON generation: {e}. Trying next provider...")
 
-    raise RuntimeError(f"Tất cả LLM provider đều thất bại khi tạo JSON. Lỗi cuối: {last_error}")
+    raise RuntimeError("Tất cả LLM provider đều thất bại khi tạo JSON: " + " | ".join(errors))
