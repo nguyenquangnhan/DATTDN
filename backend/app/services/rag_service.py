@@ -6,34 +6,19 @@ and Knowledge Graph context, and Google Gemini for chat completions.
 
 import json
 import logging
+import re
 from uuid import UUID
 from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from langchain_google_genai import ChatGoogleGenerativeAI
 
 from app.config import get_settings
 from app.services.embedding_service import embed_query
+from app.services.llm_service import generate_chat_completion, stream_chat_completion
 from app.services.neo4j_service import get_neo4j_driver
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
-
-# Lazy-load chat model
-_chat_model = None
-
-
-def _get_chat_model():
-    """Lazy-load the Gemini chat model."""
-    global _chat_model
-    if _chat_model is None:
-        _chat_model = ChatGoogleGenerativeAI(
-            model=settings.CHAT_MODEL,
-            google_api_key=settings.GEMINI_API_KEY,
-            temperature=0.3,
-            max_output_tokens=4096,
-        )
-    return _chat_model
 
 
 # ── System Prompt ─────────────────────────────────────────────────────────────
@@ -43,7 +28,7 @@ SYSTEM_PROMPT = """You are a helpful AI assistant that answers questions based o
 Instructions:
 - Answer ONLY based on the provided context (document chunks and knowledge graph).
 - If the context doesn't contain enough information to answer, say so clearly.
-- Cite the source by mentioning the document name when referencing information.
+- Cite the source by mentioning the document name and page number (if provided, e.g., [tên_file.pdf - Trang 3]) when referencing information.
 - Be concise but thorough in your answers.
 - Use markdown formatting for better readability.
 - If asked about something not in the sources, politely redirect to what's available.
@@ -57,13 +42,28 @@ Context from uploaded documents:
 
 # ── Semantic Search & Graph Traversal ──────────────────────────────────────────
 
+def _sanitize_lucene_query(query: str) -> str:
+    """Sanitize user query for Neo4j Lucene full-text index to avoid syntax errors."""
+    cleaned = re.sub(r"[^\w\s]", " ", query, flags=re.UNICODE)
+    tokens = [t for t in cleaned.split() if len(t) >= 2]
+    return " ".join(tokens[:20])
+
+
+def _format_source_label(chunk: dict) -> str:
+    """Format chunk source label with optional page number for clear citations."""
+    page_num = chunk.get("page_number")
+    if page_num is not None:
+        return f"[{chunk['source_name']} - Trang {page_num}]"
+    return f"[{chunk['source_name']}]"
+
+
 async def search_similar_chunks(
     db: AsyncSession,
     notebook_id: UUID,
     query: str,
     top_k: int = None,
 ) -> list[dict]:
-    """Search for the most similar document chunks using Neo4j vector index.
+    """Hybrid search combining Neo4j Vector Search + Full-Text Keyword Search via RRF.
 
     Args:
         db: Database session (unused but kept for API compatibility)
@@ -72,51 +72,116 @@ async def search_similar_chunks(
         top_k: Number of results to return
 
     Returns:
-        List of dicts with chunk content, source info, and similarity score
+        List of dicts with chunk content, source info, page_number, and similarity score
     """
     top_k = top_k or settings.RAG_TOP_K
+    candidate_k = max(top_k * 3, 15)
 
     # Embed the query
     query_embedding = await embed_query(query)
+    lucene_query = _sanitize_lucene_query(query)
 
     driver = get_neo4j_driver()
-    chunks = []
+    vector_hits: list[dict] = []
+    fulltext_hits: list[dict] = []
 
     with driver.session() as session:
-        # Cypher query querying the vector index and filtering by notebook_id
-        result = session.run(
+        # 1. Semantic Vector Search (fine-tuned Vietnamese embedding)
+        vec_result = session.run(
             """
-            CALL db.index.vector.queryNodes('chunk_vector_index', $top_k, $query_vector)
+            CALL db.index.vector.queryNodes('chunk_vector_index', $candidate_k, $query_vector)
             YIELD node, score
             MATCH (node)-[:PART_OF]->(s:Source)-[:BELONGS_TO]->(n:Notebook {id: $notebook_id})
-            RETURN 
+            RETURN
                 node.id AS id,
                 node.content AS content,
                 node.index AS chunk_index,
+                node.page_number AS page_number,
                 s.id AS source_id,
                 s.name AS source_name,
+                coalesce(s.type, 'pdf') AS source_type,
                 score AS similarity
+            LIMIT $candidate_k
             """,
             {
                 "notebook_id": str(notebook_id),
                 "query_vector": query_embedding,
-                "top_k": top_k
-            }
+                "candidate_k": candidate_k,
+            },
         )
-
-        for row in result:
-            chunks.append({
+        for row in vec_result:
+            vector_hits.append({
                 "id": row["id"],
                 "content": row["content"],
                 "chunk_index": row["chunk_index"],
+                "page_number": row["page_number"],
                 "source_id": str(row["source_id"]),
                 "source_name": row["source_name"],
-                "source_type": "pdf",  # Default placeholder or parsed from filename extension
+                "source_type": row["source_type"],
                 "similarity": float(row["similarity"]),
             })
 
+        # 2. Full-Text Keyword Search (exact codes, names, IDs)
+        if lucene_query:
+            try:
+                ft_result = session.run(
+                    """
+                    CALL db.index.fulltext.queryNodes('chunk_fulltext_index', $lucene_query, {limit: $candidate_k})
+                    YIELD node, score
+                    MATCH (node)-[:PART_OF]->(s:Source)-[:BELONGS_TO]->(n:Notebook {id: $notebook_id})
+                    RETURN
+                        node.id AS id,
+                        node.content AS content,
+                        node.index AS chunk_index,
+                        node.page_number AS page_number,
+                        s.id AS source_id,
+                        s.name AS source_name,
+                        coalesce(s.type, 'pdf') AS source_type,
+                        score AS ft_score
+                    LIMIT $candidate_k
+                    """,
+                    {
+                        "notebook_id": str(notebook_id),
+                        "lucene_query": lucene_query,
+                        "candidate_k": candidate_k,
+                    },
+                )
+                for row in ft_result:
+                    fulltext_hits.append({
+                        "id": row["id"],
+                        "content": row["content"],
+                        "chunk_index": row["chunk_index"],
+                        "page_number": row["page_number"],
+                        "source_id": str(row["source_id"]),
+                        "source_name": row["source_name"],
+                        "source_type": row["source_type"],
+                        "similarity": 0.0,
+                    })
+            except Exception as ft_err:
+                logger.warning(f"Full-text search skipped (fallback to vector only): {ft_err}")
+
+    # 3. Reciprocal Rank Fusion (RRF: 0.7 semantic vector + 0.3 keyword full-text)
+    rrf_k = 60
+    fused_scores: dict[str, float] = {}
+    chunk_map: dict[str, dict] = {}
+
+    for rank, hit in enumerate(vector_hits, start=1):
+        cid = hit["id"]
+        chunk_map[cid] = hit
+        fused_scores[cid] = fused_scores.get(cid, 0.0) + 0.7 / (rrf_k + rank)
+
+    for rank, hit in enumerate(fulltext_hits, start=1):
+        cid = hit["id"]
+        if cid not in chunk_map:
+            chunk_map[cid] = hit
+        fused_scores[cid] = fused_scores.get(cid, 0.0) + 0.3 / (rrf_k + rank)
+
+    ranked_ids = sorted(fused_scores.keys(), key=lambda cid: fused_scores[cid], reverse=True)[:top_k]
+    chunks = [chunk_map[cid] for cid in ranked_ids]
+
     logger.info(
-        f"Found {len(chunks)} similar chunks in Neo4j for query in notebook {notebook_id}"
+        f"Hybrid search in notebook {notebook_id}: "
+        f"{len(vector_hits)} vector + {len(fulltext_hits)} fulltext -> top {len(chunks)} chunks"
     )
     return chunks
 
@@ -189,7 +254,7 @@ async def generate_rag_response(
 
     for chunk in relevant_chunks:
         chunk_ids.append(chunk["id"])
-        source_label = f"[{chunk['source_name']}]"
+        source_label = _format_source_label(chunk)
         context_parts.append(f"{source_label}:\n{chunk['content']}")
 
         if chunk["source_id"] not in seen_sources:
@@ -198,6 +263,7 @@ async def generate_rag_response(
                 "source_id": chunk["source_id"],
                 "source_name": chunk["source_name"],
                 "source_type": chunk["source_type"],
+                "page_number": chunk.get("page_number"),
                 "similarity": chunk["similarity"],
             })
 
@@ -215,12 +281,11 @@ async def generate_rag_response(
 
     messages.append(("human", user_message))
 
-    # 4. Call Gemini
-    chat_model = _get_chat_model()
-    response = await chat_model.ainvoke(messages)
+    # 4. Call LLM (Gemini / Groq / OpenAI with auto-fallback)
+    answer_text = await generate_chat_completion(messages, temperature=0.3, max_tokens=4096)
 
     return {
-        "answer": response.content,
+        "answer": answer_text,
         "sources": sources_used,
     }
 
@@ -251,7 +316,7 @@ async def generate_rag_response_stream(
 
     for chunk in relevant_chunks:
         chunk_ids.append(chunk["id"])
-        source_label = f"[{chunk['source_name']}]"
+        source_label = _format_source_label(chunk)
         context_parts.append(f"{source_label}:\n{chunk['content']}")
 
         if chunk["source_id"] not in seen_sources:
@@ -260,6 +325,7 @@ async def generate_rag_response_stream(
                 "source_id": chunk["source_id"],
                 "source_name": chunk["source_name"],
                 "source_type": chunk["source_type"],
+                "page_number": chunk.get("page_number"),
                 "similarity": chunk["similarity"],
             })
 
@@ -276,14 +342,13 @@ async def generate_rag_response_stream(
 
     messages.append(("human", user_message))
 
-    # 4. Stream response
-    chat_model = _get_chat_model()
+    # 4. Stream response (Gemini / Groq / OpenAI with auto-fallback)
     full_response = ""
 
-    async for chunk in chat_model.astream(messages):
-        if chunk.content:
-            full_response += chunk.content
-            yield f"data: {json.dumps({'type': 'content', 'content': chunk.content})}\n\n"
+    async for token in stream_chat_completion(messages, temperature=0.3, max_tokens=4096):
+        if token:
+            full_response += token
+            yield f"data: {json.dumps({'type': 'content', 'content': token})}\n\n"
 
     # 5. Send sources info
     yield f"data: {json.dumps({'type': 'sources', 'sources': sources_used})}\n\n"

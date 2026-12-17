@@ -1,0 +1,7 @@
+# Bỏ qua dữ liệu sinh ra và trọng số model nặng khi commit git
+data/*.jsonl
+outputs/
+*.zip
+*.pt
+*.safetensors
+__pycache__/

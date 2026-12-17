@@ -26,6 +26,7 @@ class FileType(str, enum.Enum):
     PDF = "pdf"
     IMAGE = "image"
     URL = "url"
+    DOCX = "docx"
 
 
 class SourceStatus(str, enum.Enum):

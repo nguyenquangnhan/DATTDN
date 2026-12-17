@@ -1,14 +1,36 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, BookOpen, Trash2, ArrowLeft, MessageSquare, Share2, Sparkles, LogOut, User } from 'lucide-react'
-import DocumentUpload from "../components/DocumentUpload"
-import ChatInterface from "../components/ChatInterface"
-import DocumentList from "../components/DocumentList"
-import KnowledgeGraph from "../components/KnowledgeGraph"
-import AuthModal from "../components/AuthModal"
-import { getNotebooks, createNotebook, deleteNotebook, getNotebook } from "../lib/api"
-import { useAuth } from "../context/AuthContext"
+import {
+  Plus,
+  BookOpen,
+  Trash2,
+  ArrowLeft,
+  MessageSquare,
+  Share2,
+  Sparkles,
+  LogOut,
+  FileText,
+  ChevronDown,
+  Clock,
+  FolderOpen,
+  Sun,
+  Moon,
+  Users,
+  Swords,
+  GraduationCap,
+} from 'lucide-react'
+import DocumentUpload from '../components/DocumentUpload'
+import ChatInterface from '../components/ChatInterface'
+import DocumentList from '../components/DocumentList'
+import KnowledgeGraph from '../components/KnowledgeGraph'
+import StudyAssistant from '../components/StudyAssistant'
+import StudyGroupsPanel from '../components/StudyGroupsPanel'
+import QuizBattlePanel from '../components/QuizBattlePanel'
+import AuthModal from '../components/AuthModal'
+import { getNotebooks, createNotebook, deleteNotebook, getNotebook } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 
 export default function Home() {
   const { user, loading: authLoading, logout } = useAuth()
@@ -17,7 +39,9 @@ export default function Home() {
   const [isCreating, setIsCreating] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [isLoading, setIsLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('chat')
+  const [dashboardTab, setDashboardTab] = useState('notebooks') // 'notebooks' | 'groups' | 'battle'
+  const [activeTab, setActiveTab] = useState('chat') // 'chat' | 'study' | 'graph'
+  const [mobilePanel, setMobilePanel] = useState('chat') // 'sources' | 'chat' | 'study' | 'graph'
 
   const loadNotebooks = async () => {
     setIsLoading(true)
@@ -31,10 +55,28 @@ export default function Home() {
     }
   }
 
-  // Load notebooks when user is available
   useEffect(() => {
     if (user) loadNotebooks()
   }, [user])
+
+  useEffect(() => {
+    if (!selectedNotebook?.id) return
+    const refreshNotebook = async () => {
+      try {
+        const updated = await getNotebook(selectedNotebook.id)
+        if (updated) {
+          setSelectedNotebook(updated)
+          setNotebooks((prev) =>
+            prev.map((n) => (n.id === updated.id ? { ...n, source_count: updated.sources?.length ?? n.source_count } : n))
+          )
+        }
+      } catch (err) {
+        console.error('Error refreshing notebook:', err)
+      }
+    }
+    window.addEventListener('documentsUpdated', refreshNotebook)
+    return () => window.removeEventListener('documentsUpdated', refreshNotebook)
+  }, [selectedNotebook?.id])
 
   const handleCreateNotebook = async (e) => {
     e.preventDefault()
@@ -46,17 +88,18 @@ export default function Home() {
       setSelectedNotebook(notebook)
       setNewTitle('')
       setIsCreating(false)
+      setMobilePanel('sources')
     } catch (error) {
       console.error('Error creating notebook:', error)
     }
   }
 
   const handleDeleteNotebook = async (id) => {
-    if (!confirm('Delete this notebook and all its data?')) return
+    if (!confirm('Xóa notebook này và toàn bộ tài liệu bên trong?')) return
 
     try {
       await deleteNotebook(id)
-      setNotebooks(notebooks.filter(n => n.id !== id))
+      setNotebooks(notebooks.filter((n) => n.id !== id))
       if (selectedNotebook?.id === id) {
         setSelectedNotebook(null)
       }
@@ -69,6 +112,8 @@ export default function Home() {
     try {
       const fullNotebook = await getNotebook(notebook.id)
       setSelectedNotebook(fullNotebook)
+      const count = fullNotebook?.sources?.length ?? fullNotebook?.source_count ?? 0
+      setMobilePanel(count > 0 ? 'chat' : 'sources')
     } catch (error) {
       console.error('Error loading notebook:', error)
       setSelectedNotebook(notebook)
@@ -78,21 +123,17 @@ export default function Home() {
   const formatDate = (dateString) => {
     return new Date(dateString).toLocaleDateString('vi-VN', {
       day: '2-digit',
-      month: '2-digit', 
+      month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
     })
   }
 
-  // ── Auth guards (after all hooks) ──
   if (authLoading) {
     return (
-      <div style={{
-        minHeight: '100vh', display: 'flex', alignItems: 'center',
-        justifyContent: 'center', background: '#f8fafc',
-      }}>
-        <div className="animate-spin rounded-full h-8 w-8 border-2 border-blue-500/20 border-t-blue-500" />
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="animate-spin rounded-full h-9 w-9 border-2 border-blue-500/20 border-t-blue-500" />
       </div>
     )
   }
@@ -101,72 +142,171 @@ export default function Home() {
 
   // ── Notebook workspace view ──
   if (selectedNotebook) {
+    const sourceCount = selectedNotebook.sources?.length ?? selectedNotebook.source_count ?? 0
+
     return (
-      <div className="min-h-screen">
-        <header className="glass-card border-t-0 border-x-0 px-4 py-4 sticky top-0 z-30">
-          <div className="max-w-7xl mx-auto">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-4">
-                <button
-                  onClick={() => setSelectedNotebook(null)}
-                  className="text-slate-500 hover:text-slate-800 flex items-center space-x-1 transition-colors"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span className="text-sm">Back</span>
-                </button>
-                <h1 className="text-xl font-bold text-slate-800">
+      <div className="min-h-screen flex flex-col">
+        <header className="glass-card border-t-0 border-x-0 px-3 sm:px-6 py-3 sm:py-3.5 sticky top-0 z-30">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+              <button
+                onClick={() => setSelectedNotebook(null)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex-shrink-0"
+                title="Quay lại danh sách"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span className="hidden sm:inline text-sm font-medium">Quay lại</span>
+              </button>
+              <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block flex-shrink-0" />
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 truncate">
                   {selectedNotebook.title}
                 </h1>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-slate-500">{selectedNotebook.source_count || 0} sources</span>
-                <UserMenu user={user} logout={logout} />
-              </div>
+            </div>
+
+            <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-100 dark:border-blue-500/25">
+                <FileText className="h-3.5 w-3.5" />
+                <span>{sourceCount}</span>
+                <span className="hidden sm:inline">tài liệu</span>
+              </span>
+              <ThemeToggle />
+              <UserMenu user={user} logout={logout} />
             </div>
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 py-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Panel - Document Upload & Management */}
-            <div className="lg:col-span-1 space-y-6 animate-fade-in">
+        {/* Mobile / Tablet Tab Switcher (< lg) */}
+        <div className="lg:hidden sticky top-[57px] sm:top-[61px] z-20 px-3 sm:px-6 pt-3 pb-1 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md">
+          <div className="grid grid-cols-4 gap-1 surface-card rounded-xl p-1">
+            <button
+              onClick={() => setMobilePanel('sources')}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+                mobilePanel === 'sources'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-sm border border-emerald-100 dark:border-emerald-500/25'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              <span>Tài liệu</span>
+            </button>
+            <button
+              onClick={() => {
+                setMobilePanel('chat')
+                setActiveTab('chat')
+              }}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+                mobilePanel === 'chat'
+                  ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 shadow-sm border border-blue-100 dark:border-blue-500/25'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span>Chat AI</span>
+            </button>
+            <button
+              onClick={() => {
+                setMobilePanel('study')
+                setActiveTab('study')
+              }}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+                mobilePanel === 'study'
+                  ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-sm border border-amber-100 dark:border-amber-500/25'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>Ôn tập</span>
+            </button>
+            <button
+              onClick={() => {
+                setMobilePanel('graph')
+                setActiveTab('graph')
+              }}
+              className={`flex items-center justify-center gap-1 py-2 px-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all ${
+                mobilePanel === 'graph'
+                  ? 'bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300 shadow-sm border border-violet-100 dark:border-violet-500/25'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Đồ thị</span>
+            </button>
+          </div>
+        </div>
+
+        <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+            {/* Left Panel */}
+            <div
+              className={`lg:col-span-4 space-y-5 animate-fade-in ${
+                mobilePanel === 'sources' ? 'block' : 'hidden lg:block'
+              }`}
+            >
               <DocumentUpload notebookId={selectedNotebook.id} />
               <DocumentList notebookId={selectedNotebook.id} />
             </div>
 
-            {/* Right Panel - Tabs: Chat / Knowledge Graph */}
-            <div className="lg:col-span-2 space-y-4 animate-fade-in" style={{ animationDelay: '100ms' }}>
-              {/* Tab Switcher */}
-              <div className="flex space-x-1 surface-card rounded-xl p-1">
+            {/* Right Panel */}
+            <div
+              className={`lg:col-span-8 space-y-4 animate-fade-in ${
+                mobilePanel === 'sources' ? 'hidden lg:block' : 'block'
+              }`}
+              style={{ animationDelay: '60ms' }}
+            >
+              {/* Desktop Tab Switcher */}
+              <div className="hidden lg:flex space-x-1 surface-card rounded-xl p-1">
                 <button
-                  onClick={() => setActiveTab('chat')}
-                  className={`flex-1 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                  onClick={() => {
+                    setActiveTab('chat')
+                    setMobilePanel('chat')
+                  }}
+                  className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                     activeTab === 'chat'
-                      ? 'bg-blue-50 text-blue-600 shadow-sm border border-blue-100/50'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 shadow-sm border border-blue-100/70 dark:border-blue-500/25'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   <MessageSquare className="h-4 w-4" />
-                  <span>Chat</span>
+                  <span>Chat AI</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('graph')}
-                  className={`flex-1 flex items-center justify-center space-x-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                  onClick={() => {
+                    setActiveTab('study')
+                    setMobilePanel('study')
+                  }}
+                  className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                    activeTab === 'study'
+                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-sm border border-amber-100/70 dark:border-amber-500/25'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  <GraduationCap className="h-4 w-4" />
+                  <span>Tóm tắt &amp; Quiz</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveTab('graph')
+                    setMobilePanel('graph')
+                  }}
+                  className={`flex-1 flex items-center justify-center space-x-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                     activeTab === 'graph'
-                      ? 'bg-violet-50 text-violet-600 shadow-sm border border-violet-100/50'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300 shadow-sm border border-violet-100/70 dark:border-violet-500/25'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60'
                   }`}
                 >
                   <Share2 className="h-4 w-4" />
-                  <span>Knowledge Graph</span>
+                  <span>Đồ thị tri thức</span>
                 </button>
               </div>
 
-              {/* Tab Content */}
-              {activeTab === 'chat' ? (
-                <ChatInterface notebookId={selectedNotebook.id} />
-              ) : (
+              {activeTab === 'graph' ? (
                 <KnowledgeGraph notebookId={selectedNotebook.id} />
+              ) : activeTab === 'study' ? (
+                <StudyAssistant notebookId={selectedNotebook.id} />
+              ) : (
+                <ChatInterface notebookId={selectedNotebook.id} />
               )}
             </div>
           </div>
@@ -177,116 +317,223 @@ export default function Home() {
 
   // ── Dashboard view ──
   return (
-    <div className="min-h-screen">
-      <header className="glass-card border-t-0 border-x-0 px-4 py-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center">
-                <Sparkles className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold gradient-text">DocuGraph RAG</h1>
-              </div>
+    <div className="min-h-screen flex flex-col">
+      <header className="glass-card border-t-0 border-x-0 px-4 sm:px-6 py-4 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-blue-600 to-violet-600 flex items-center justify-center shadow-md shadow-blue-500/25 flex-shrink-0">
+              <Sparkles className="h-5 w-5 text-white" />
             </div>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-2xl font-bold gradient-text truncate">DocuGraph RAG</h1>
+              <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400">
+                Trích xuất &amp; Hỏi đáp tài liệu thông minh với GraphRAG
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
+            <ThemeToggle />
             <UserMenu user={user} logout={logout} />
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 py-8">
-        {/* Create Notebook */}
-        <div className="mb-10 animate-fade-in">
-          {isCreating ? (
-            <form onSubmit={handleCreateNotebook} className="flex items-center space-x-3 max-w-lg">
-              <input
-                type="text"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Notebook name..."
-                className="flex-1 px-4 py-2.5 input-dark rounded-xl text-sm"
-                autoFocus
-              />
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex-1">
+        {/* Dashboard Section Tabs: Notebooks | Nhóm học tập | Đấu trí Quiz */}
+        <div className="flex flex-wrap gap-1.5 surface-card rounded-2xl p-1.5 mb-7 w-full sm:w-fit">
+          {[
+            { id: 'notebooks', label: 'Notebooks', icon: BookOpen },
+            { id: 'groups', label: 'Nhóm học tập', icon: Users },
+            { id: 'battle', label: 'Đấu trí Quiz', icon: Swords },
+          ].map((tab) => {
+            const Icon = tab.icon
+            const active = dashboardTab === tab.id
+            return (
               <button
-                type="submit"
-                disabled={!newTitle.trim()}
-                className="btn-primary px-5 py-2.5 rounded-xl text-sm font-medium"
+                key={tab.id}
+                onClick={() => setDashboardTab(tab.id)}
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
               >
-                Create
+                <Icon className="h-4 w-4" />
+                <span>{tab.label}</span>
               </button>
+            )
+          })}
+        </div>
+
+        {dashboardTab === 'groups' ? (
+          <StudyGroupsPanel
+            myNotebooks={notebooks}
+            onOpenSharedNotebook={(nb) => handleSelectNotebook(nb)}
+          />
+        ) : dashboardTab === 'battle' ? (
+          <QuizBattlePanel myNotebooks={notebooks} />
+        ) : (
+          <>
+        {/* Top Action Bar */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8 animate-fade-in">
+          <div>
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100">Notebooks của bạn</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {notebooks.length > 0
+                ? `Bạn đang có ${notebooks.length} notebook tài liệu`
+                : 'Tạo notebook mới để tải PDF, ảnh hoặc đường dẫn web lên hỏi đáp'}
+            </p>
+          </div>
+
+          <div className="w-full sm:w-auto">
+            {isCreating ? (
+              <form
+                onSubmit={handleCreateNotebook}
+                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 w-full sm:w-auto"
+              >
+                <input
+                  type="text"
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="Nhập tên notebook..."
+                  className="flex-1 sm:w-64 px-4 py-2.5 input-dark rounded-xl text-sm"
+                  autoFocus
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={!newTitle.trim()}
+                    className="flex-1 sm:flex-none btn-primary px-5 py-2.5 rounded-xl text-sm font-medium"
+                  >
+                    Tạo mới
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreating(false)
+                      setNewTitle('')
+                    }}
+                    className="px-4 py-2.5 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            ) : (
               <button
-                type="button"
-                onClick={() => { setIsCreating(false); setNewTitle('') }}
-                className="px-4 py-2.5 text-slate-500 hover:text-slate-800 text-sm transition-colors"
+                onClick={() => setIsCreating(true)}
+                className="w-full sm:w-auto btn-primary inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium shadow-sm"
               >
-                Cancel
+                <Plus className="h-4 w-4" />
+                <span>Tạo Notebook mới</span>
               </button>
-            </form>
-          ) : (
-            <button
-              onClick={() => setIsCreating(true)}
-              className="btn-primary flex items-center space-x-2 px-5 py-2.5 rounded-xl text-sm font-medium"
-            >
-              <Plus className="h-4 w-4" />
-              <span>New Notebook</span>
-            </button>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Notebooks Grid */}
         {isLoading ? (
-          <div className="flex items-center justify-center py-20">
-            <div className="animate-spin rounded-full h-8 w-8 border-2 border-blue-500/20 border-t-blue-500"></div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="surface-card rounded-2xl p-5 h-36 loading-shimmer" />
+            ))}
           </div>
         ) : notebooks.length === 0 ? (
-          <div className="text-center py-20 animate-fade-in">
-            <div className="w-20 h-20 mx-auto mb-6 rounded-2xl bg-slate-100 flex items-center justify-center">
-              <BookOpen className="h-10 w-10 text-slate-400" />
+          <div className="surface-card rounded-2xl text-center py-16 px-6 animate-fade-in">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-5 rounded-2xl bg-gradient-to-br from-blue-50 to-violet-50 dark:from-blue-500/15 dark:to-violet-500/15 border border-blue-100 dark:border-blue-500/25 flex items-center justify-center">
+              <BookOpen className="h-8 w-8 sm:h-10 sm:w-10 text-blue-500 dark:text-blue-400" />
             </div>
-            <h2 className="text-xl font-semibold text-slate-800 mb-2">No notebooks yet</h2>
-            <p className="text-slate-500">Create your first notebook to get started.</p>
+            <h3 className="text-lg sm:text-xl font-semibold text-slate-800 dark:text-slate-100 mb-2">
+              Chưa có notebook nào
+            </h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mb-6">
+              Hãy tạo notebook đầu tiên để tải tài liệu PDF, hình ảnh (OCR) hoặc trang web và bắt đầu hỏi đáp cùng AI.
+            </p>
+            <button
+              onClick={() => setIsCreating(true)}
+              className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Tạo Notebook đầu tiên</span>
+            </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {notebooks.map((notebook, idx) => (
               <div
                 key={notebook.id}
-                className="surface-card rounded-xl p-5 hover:border-blue-500/20 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 cursor-pointer group animate-fade-in"
-                style={{ animationDelay: `${idx * 60}ms` }}
+                className="surface-card rounded-2xl p-5 hover:border-blue-400/50 dark:hover:border-blue-400/40 hover:shadow-lg hover:shadow-blue-500/10 hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group animate-fade-in flex flex-col justify-between"
+                style={{ animationDelay: `${idx * 50}ms` }}
                 onClick={() => handleSelectNotebook(notebook)}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-base font-semibold text-slate-800 truncate group-hover:text-blue-600 transition-colors">
-                      {notebook.title}
-                    </h3>
-                    {notebook.description && (
-                      <p className="text-sm text-slate-500 mt-1.5 line-clamp-2">
-                        {notebook.description}
-                      </p>
-                    )}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-500/15 dark:to-indigo-500/15 border border-blue-100/80 dark:border-blue-500/25 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                      <BookOpen className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                        {notebook.title}
+                      </h3>
+                      {notebook.description ? (
+                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                          {notebook.description}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">
+                          Nhấn để mở không gian tài liệu &amp; chat
+                        </p>
+                      )}
+                    </div>
                   </div>
                   <button
                     onClick={(e) => {
                       e.stopPropagation()
                       handleDeleteNotebook(notebook.id)
                     }}
-                    className="text-slate-400 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition-all"
-                    title="Delete notebook"
+                    className="text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/15 p-1.5 rounded-lg opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all flex-shrink-0"
+                    title="Xóa notebook"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="flex items-center space-x-4 mt-4 text-xs text-slate-500">
-                  <span>{notebook.source_count || 0} sources</span>
-                  <span>{formatDate(notebook.created_at)}</span>
+
+                <div className="flex items-center justify-between gap-2 mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                    <FileText className="h-3 w-3" />
+                    {notebook.source_count || 0} tài liệu
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-slate-400 dark:text-slate-500">
+                    <Clock className="h-3 w-3" />
+                    {formatDate(notebook.created_at)}
+                  </span>
                 </div>
               </div>
             ))}
           </div>
         )}
+          </>
+        )}
       </main>
     </div>
+  )
+}
+
+// ── ThemeToggle Component ─────────────────────────────────────────────────────
+
+function ThemeToggle() {
+  const { theme, toggleTheme } = useTheme()
+  const isDark = theme === 'dark'
+
+  return (
+    <button
+      onClick={toggleTheme}
+      className="p-2 rounded-xl bg-white dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-amber-300 transition-all shadow-sm"
+      title={isDark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+      aria-label="Chuyển đổi giao diện sáng/tối"
+    >
+      {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    </button>
   )
 }
 
@@ -295,74 +542,58 @@ export default function Home() {
 function UserMenu({ user, logout }) {
   const [open, setOpen] = useState(false)
   const initials = (user?.full_name || user?.email || 'U')
-    .split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2)
+    .split(' ')
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2)
 
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="relative">
       <button
         id="user-menu-btn"
-        onClick={() => setOpen(v => !v)}
-        style={{
-          display: 'flex', alignItems: 'center', gap: '8px',
-          background: 'white', border: '1.5px solid #e2e8f0',
-          borderRadius: '12px', padding: '6px 12px 6px 6px',
-          cursor: 'pointer', transition: 'all 0.2s ease',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-        }}
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-2 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-700/80 border border-slate-200 dark:border-slate-700 rounded-xl p-1 sm:pr-2.5 cursor-pointer transition-all shadow-sm"
       >
         {user?.avatar_url ? (
-          <img src={user.avatar_url} alt="" style={{
-            width: '30px', height: '30px', borderRadius: '8px', objectFit: 'cover'
-          }} />
+          <img
+            src={user.avatar_url}
+            alt=""
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover"
+          />
         ) : (
-          <div style={{
-            width: '30px', height: '30px', borderRadius: '8px',
-            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: 'white', fontSize: '12px', fontWeight: '700',
-          }}>
+          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold">
             {initials}
           </div>
         )}
-        <span style={{ fontSize: '13px', fontWeight: '600', color: '#374151', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span className="hidden sm:inline text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 max-w-[120px] truncate">
           {user?.full_name || user?.email?.split('@')[0] || 'User'}
         </span>
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-          <path d="M2 4l4 4 4-4" stroke="#94a3b8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-        </svg>
+        <ChevronDown
+          className={`hidden sm:block h-3.5 w-3.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {open && (
         <>
-          <div style={{
-            position: 'fixed', inset: 0, zIndex: 40,
-          }} onClick={() => setOpen(false)} />
-          <div style={{
-            position: 'absolute', right: 0, top: 'calc(100% + 8px)',
-            background: 'white', border: '1.5px solid #e2e8f0',
-            borderRadius: '14px', padding: '8px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.12)',
-            minWidth: '200px', zIndex: 50,
-          }}>
-            <div style={{ padding: '8px 10px 12px', borderBottom: '1px solid #f1f5f9', marginBottom: '6px' }}>
-              <p style={{ margin: 0, fontSize: '13px', fontWeight: '700', color: '#0f172a' }}>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 top-[calc(100%+8px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-2 shadow-xl min-w-[210px] z-50 animate-fade-in">
+            <div className="px-3 py-2.5 border-b border-slate-100 dark:border-slate-800 mb-1.5">
+              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {user?.full_name || 'Người dùng'}
               </p>
-              <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>{user?.email}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{user?.email}</p>
             </div>
             <button
               id="logout-btn"
-              onClick={() => { setOpen(false); logout() }}
-              style={{
-                width: '100%', display: 'flex', alignItems: 'center', gap: '8px',
-                padding: '9px 10px', border: 'none', background: 'none',
-                cursor: 'pointer', borderRadius: '8px', fontSize: '13px',
-                color: '#ef4444', fontWeight: '600', transition: 'background 0.15s',
+              onClick={() => {
+                setOpen(false)
+                logout()
               }}
-              onMouseEnter={e => e.currentTarget.style.background = '#fef2f2'}
-              onMouseLeave={e => e.currentTarget.style.background = 'none'}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 font-medium transition-colors"
             >
-              <LogOut size={14} /> Đăng xuất
+              <LogOut className="h-4 w-4" />
+              <span>Đăng xuất</span>
             </button>
           </div>
         </>

@@ -15,10 +15,14 @@ env/
 backend/.venv/
 backend/uploads/
 uploads/
+model/
+backend/models/
 
 # Node / Frontend
 node_modules/
 frontend/node_modules/
+mobile/node_modules/
+mobile/.expo/
 .next/
 frontend/.next/
 out/
@@ -55,3 +59,5 @@ desktop.ini
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+.neon
+Neo4j-*.txt

@@ -11,7 +11,7 @@
 | **Frontend** | Next.js 15, React 19, TailwindCSS 3 |
 | **Backend** | Python 3.12+, FastAPI, Uvicorn |
 | **AI / LLM** | Google Gemini 2.5 Flash (`gemini-2.5-flash`) |
-| **Embedding** | Google Gemini Embedding (`gemini-embedding-001`, dim=768) |
+| **Embedding** | **Fine-tuned Vietnamese Bi-Encoder** (`bkai-foundation-models/vietnamese-bi-encoder`, dim=768, chạy local qua PyTorch/Transformers; tùy chọn fallback `gemini-embedding-001`) |
 | **Vector DB / Graph DB** | Neo4j 5.12 (vector index + Knowledge Graph) |
 | **Relational DB** | PostgreSQL 16 (async via SQLAlchemy + asyncpg) |
 | **OCR** | PaddleOCR v2.8 (PP-OCRv4/v5 mobile, hỗ trợ tiếng Việt) |
@@ -78,7 +78,8 @@
 
 **Model sử dụng:**
 - 🤖 **LLM:** `gemini-2.5-flash` — trả lời câu hỏi, trích xuất knowledge graph (structured JSON)
-- 🔢 **Embedding:** `models/gemini-embedding-001` — tạo vector 768 chiều cho semantic search
+- 🔢 **Embedding (Mặc định — Local Fine-tuned):** `model/vietnamese-embedding-finetuned` (fine-tune từ `bkai-foundation-models/vietnamese-bi-encoder`, 768 chiều, Mean Pooling + L2 Norm) — tạo vector ngữ nghĩa tiếng Việt chạy trực tiếp trên CPU
+- ☁️ **Embedding (Tùy chọn API):** `models/gemini-embedding-001` (bật bằng `EMBEDDING_PROVIDER=gemini`)
 
 #### Cơ Sở Dữ Liệu
 | Thư viện | Phiên bản | Vai trò |
@@ -249,6 +250,14 @@ THUCTAP/
 │   ├── pyproject.toml            # Khai báo dependencies (uv)
 │   └── docker-compose.yml        # PostgreSQL + Neo4j containers
 │
+├── training/                      # Quy trình Fine-tune Embedding Model
+│   ├── generate_dataset.py       # Sinh bộ dữ liệu (query, positive) từ PDF dự án
+│   ├── train_embedding_colab.ipynb # Notebook fine-tune & vẽ biểu đồ trên Colab GPU T4
+│   └── README.md                 # Hướng dẫn tạo data & huấn luyện
+│
+├── model/                         # Trọng số model sau fine-tune (ignored by Git)
+│   └── vietnamese-embedding-finetuned/
+│
 └── frontend/                      # Next.js Frontend
     ├── app/
     │   ├── layout.jsx            # Root layout (Inter font, AuthProvider)
@@ -304,10 +313,18 @@ Query → Embed query → Vector search Neo4j (cosine, top-5)
 - Render 2D interactive graph với nodes (entities) và edges (relationships)
 - Data từ API `/api/notebooks/{id}/graph`
 
-### 5. 📈 Đánh Giá RAGAS
-- Script `evaluate_ragas.py` đánh giá chất lượng RAG pipeline
-- Metrics: Faithfulness, Answer Relevancy, Context Precision/Recall
-- Export kết quả ra file Excel (`Bao_Cao_Danh_Gia_RAGAS_25_Trang.xlsx`)
+### 5. 📈 Fine-tune Embedding Model & Đánh Giá RAGAS
+- **Fine-tune Embedding tiếng Việt:** Fine-tune `bkai-foundation-models/vietnamese-bi-encoder` (768 chiều) bằng `MultipleNegativesRankingLoss` trên ~20.000 cặp hỏi-đáp tiếng Việt (`UIT-ViQuAD2.0` + dữ liệu sinh từ PDF dự án).
+
+| Metric (Test set) | Baseline (Gốc) | Fine-tuned | Cải thiện |
+|---|---|---|---|
+| **Accuracy@1** | 72.46% | **80.19%** | **+7.73%** |
+| **Accuracy@3** | 84.28% | **91.96%** | **+7.68%** |
+| **Recall@5** | 88.74% | **94.45%** | **+5.71%** |
+| **MRR@10** | 0.7923 | **0.8646** | **+0.0723** |
+| **NDCG@10** | 0.8244 | **0.8904** | **+0.0660** |
+
+- **Đánh giá RAGAS:** Script `evaluate_ragas.py` đánh giá chất lượng RAG pipeline (Faithfulness, Answer Relevancy, Context Precision/Recall) và xuất báo cáo Excel (`Bao_Cao_Danh_Gia_RAGAS_25_Trang.xlsx`).
 
 ---
 
@@ -393,6 +410,9 @@ NEO4J_PASSWORD=neo4j_password
 
 # RAG Settings
 CHAT_MODEL=gemini-2.5-flash
+EMBEDDING_PROVIDER=local
+LOCAL_EMBEDDING_MODEL_PATH=../model/vietnamese-embedding-finetuned
+LOCAL_EMBEDDING_DEVICE=cpu
 EMBEDDING_MODEL=models/gemini-embedding-001
 CHUNK_SIZE=1000
 CHUNK_OVERLAP=200

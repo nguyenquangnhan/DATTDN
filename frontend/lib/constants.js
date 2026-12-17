@@ -23,9 +23,14 @@ export const SUPPORTED_FILE_TYPES = {
     name: "WebP Image",
     maxSize: 10 * 1024 * 1024,
   },
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+    extension: ".docx",
+    name: "Word Document",
+    maxSize: 10 * 1024 * 1024, // 10MB
+  },
 };
 
-export const ACCEPTED_FILE_EXTENSIONS = ".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tiff";
+export const ACCEPTED_FILE_EXTENSIONS = ".pdf,.docx,.png,.jpg,.jpeg,.webp,.bmp,.tiff";
 
 export const API_LIMITS = {
   maxFileSize: 10 * 1024 * 1024, // 10MB

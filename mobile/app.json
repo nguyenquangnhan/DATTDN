@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "DocuGraph RAG",
+    "slug": "docugraph-rag",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.docugraph.rag",
+      "infoPlist": {
+        "NSCameraUsageDescription": "DocuGraph RAG cần quyền Camera để chụp ảnh tài liệu và nhận diện văn bản OCR.",
+        "NSPhotoLibraryUsageDescription": "DocuGraph RAG cần quyền Thư viện ảnh để tải ảnh tài liệu lên nhận diện OCR."
+      }
+    },
+    "android": {
+      "package": "com.docugraph.rag",
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#0b1120",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}

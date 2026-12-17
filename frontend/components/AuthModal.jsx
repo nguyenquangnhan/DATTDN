@@ -1,11 +1,15 @@
 'use client'
 
 import { useState } from 'react'
-import { Eye, EyeOff, Mail, Lock, User, BookOpen, Sparkles, ArrowRight, Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Mail, Lock, User, Sparkles, ArrowRight, Loader2, Sun, Moon } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useTheme } from '../context/ThemeContext'
 
 export default function AuthModal() {
   const { login, register, loginWithGoogle } = useAuth()
+  const { theme, toggleTheme } = useTheme()
+  const isDark = theme === 'dark'
+
   const [mode, setMode] = useState('login') // 'login' | 'register'
   const [form, setForm] = useState({ email: '', password: '', fullName: '' })
   const [showPassword, setShowPassword] = useState(false)
@@ -13,7 +17,7 @@ export default function AuthModal() {
   const [error, setError] = useState('')
 
   const handleChange = (e) => {
-    setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }))
     setError('')
   }
 
@@ -39,110 +43,74 @@ export default function AuthModal() {
     }
   }
 
-  const switchMode = () => {
-    setMode(m => m === 'login' ? 'register' : 'login')
-    setError('')
-    setForm({ email: '', password: '', fullName: '' })
-  }
-
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'linear-gradient(135deg, #f0f4ff 0%, #faf5ff 50%, #f0fdf4 100%)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: '24px',
-      fontFamily: "'Inter', 'Segoe UI', sans-serif",
-    }}>
-      {/* Background decorative orbs */}
-      <div style={{
-        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-        overflow: 'hidden', pointerEvents: 'none', zIndex: 0,
-      }}>
-        <div style={{
-          position: 'absolute', top: '-10%', left: '-5%',
-          width: '400px', height: '400px', borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(99,102,241,0.12) 0%, transparent 70%)',
-        }} />
-        <div style={{
-          position: 'absolute', bottom: '-10%', right: '-5%',
-          width: '500px', height: '500px', borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(139,92,246,0.10) 0%, transparent 70%)',
-        }} />
-        <div style={{
-          position: 'absolute', top: '30%', right: '10%',
-          width: '250px', height: '250px', borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(59,130,246,0.08) 0%, transparent 70%)',
-        }} />
+    <div className="min-h-screen relative flex items-center justify-center p-4 sm:p-6 overflow-hidden transition-colors duration-200">
+      {/* Top-right Theme Toggle */}
+      <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-20">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="p-2.5 rounded-xl bg-white/90 dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-amber-300 shadow-md backdrop-blur-md transition-all"
+          title={isDark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
+          aria-label="Chuyển đổi giao diện sáng/tối"
+        >
+          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
       </div>
 
-      <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: '440px' }}>
+      {/* Decorative ambient orbs */}
+      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        <div className="absolute -top-24 -left-16 w-80 sm:w-96 h-80 sm:h-96 rounded-full bg-blue-500/15 dark:bg-blue-500/20 blur-3xl" />
+        <div className="absolute -bottom-24 -right-16 w-96 sm:w-[460px] h-96 sm:h-[460px] rounded-full bg-violet-500/15 dark:bg-violet-500/20 blur-3xl" />
+      </div>
+
+      <div className="relative z-10 w-full max-w-[430px] animate-fade-in">
         {/* Logo & Brand */}
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-          <div style={{
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: '64px', height: '64px', borderRadius: '20px', marginBottom: '16px',
-            background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-            boxShadow: '0 8px 32px rgba(99,102,241,0.3)',
-          }}>
-            <Sparkles size={32} color="white" />
+        <div className="text-center mb-6 sm:mb-8">
+          <div className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-2xl mb-3.5 bg-gradient-to-br from-blue-600 to-violet-600 shadow-lg shadow-blue-500/30">
+            <Sparkles className="h-7 w-7 sm:h-8 sm:w-8 text-white" />
           </div>
-          <h1 style={{
-            fontSize: '28px', fontWeight: '800', color: '#0f172a',
-            margin: '0 0 8px 0', letterSpacing: '-0.5px',
-          }}>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight gradient-text mb-1.5">
             DocuGraph RAG
           </h1>
-          <p style={{ fontSize: '14px', color: '#64748b', margin: 0 }}>
-            Nền tảng trích xuất & hỏi đáp tài liệu thông minh
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+            Nền tảng trích xuất &amp; hỏi đáp tài liệu thông minh
           </p>
         </div>
 
-        {/* Card */}
-        <div style={{
-          background: 'rgba(255,255,255,0.85)',
-          backdropFilter: 'blur(20px)',
-          WebkitBackdropFilter: 'blur(20px)',
-          borderRadius: '24px',
-          border: '1px solid rgba(99,102,241,0.12)',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.08), 0 4px 16px rgba(0,0,0,0.04)',
-          padding: '36px',
-        }}>
+        {/* Auth Card */}
+        <div className="glass-card rounded-3xl p-6 sm:p-8 shadow-2xl">
           {/* Tab switcher */}
-          <div style={{
-            display: 'flex', background: '#f1f5f9', borderRadius: '12px',
-            padding: '4px', marginBottom: '28px',
-          }}>
-            {['login', 'register'].map(m => (
+          <div className="flex bg-slate-100 dark:bg-slate-800/80 rounded-xl p-1 mb-6 border border-slate-200/70 dark:border-slate-700/60">
+            {['login', 'register'].map((m) => (
               <button
                 key={m}
-                onClick={() => { setMode(m); setError(''); setForm({ email: '', password: '', fullName: '' }) }}
-                style={{
-                  flex: 1, padding: '10px', borderRadius: '10px', border: 'none',
-                  cursor: 'pointer', fontSize: '14px', fontWeight: '600',
-                  transition: 'all 0.2s ease',
-                  background: mode === m ? 'white' : 'transparent',
-                  color: mode === m ? '#6366f1' : '#64748b',
-                  boxShadow: mode === m ? '0 2px 8px rgba(0,0,0,0.08)' : 'none',
+                type="button"
+                onClick={() => {
+                  setMode(m)
+                  setError('')
+                  setForm({ email: '', password: '', fullName: '' })
                 }}
+                className={`flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-200 ${
+                  mode === m
+                    ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
               >
                 {m === 'login' ? 'Đăng nhập' : 'Đăng ký'}
               </button>
             ))}
           </div>
 
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="space-y-4">
             {/* Full name field (register only) */}
             {mode === 'register' && (
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                   Họ và tên
                 </label>
-                <div style={{ position: 'relative' }}>
-                  <User size={16} style={{
-                    position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af'
-                  }} />
+                <div className="relative">
+                  <User className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                   <input
                     id="auth-fullname"
                     name="fullName"
@@ -151,21 +119,19 @@ export default function AuthModal() {
                     onChange={handleChange}
                     placeholder="Nguyễn Văn A"
                     required
-                    style={inputStyle}
+                    className="w-full pl-10 pr-4 py-2.5 input-dark rounded-xl text-sm"
                   />
                 </div>
               </div>
             )}
 
             {/* Email */}
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                 Email
               </label>
-              <div style={{ position: 'relative' }}>
-                <Mail size={16} style={{
-                  position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af'
-                }} />
+              <div className="relative">
+                <Mail className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                 <input
                   id="auth-email"
                   name="email"
@@ -174,20 +140,23 @@ export default function AuthModal() {
                   onChange={handleChange}
                   placeholder="name@example.com"
                   required
-                  style={inputStyle}
+                  className="w-full pl-10 pr-4 py-2.5 input-dark rounded-xl text-sm"
                 />
               </div>
             </div>
 
             {/* Password */}
-            <div style={{ marginBottom: '24px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#374151', marginBottom: '6px' }}>
-                Mật khẩu {mode === 'register' && <span style={{ fontWeight: '400', color: '#9ca3af' }}>(ít nhất 6 ký tự)</span>}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Mật khẩu{' '}
+                {mode === 'register' && (
+                  <span className="font-normal text-slate-400 dark:text-slate-500">
+                    (ít nhất 6 ký tự)
+                  </span>
+                )}
               </label>
-              <div style={{ position: 'relative' }}>
-                <Lock size={16} style={{
-                  position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af'
-                }} />
+              <div className="relative">
+                <Lock className="h-4 w-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500" />
                 <input
                   id="auth-password"
                   name="password"
@@ -197,29 +166,24 @@ export default function AuthModal() {
                   placeholder="••••••••"
                   required
                   minLength={6}
-                  style={{ ...inputStyle, paddingRight: '44px' }}
+                  className="w-full pl-10 pr-11 py-2.5 input-dark rounded-xl text-sm"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(v => !v)}
-                  style={{
-                    position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)',
-                    background: 'none', border: 'none', cursor: 'pointer', color: '#9ca3af', padding: '2px',
-                  }}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 transition-colors"
+                  aria-label="Hiện/ẩn mật khẩu"
                 >
-                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
             </div>
 
             {/* Error message */}
             {error && (
-              <div style={{
-                background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px',
-                padding: '12px 14px', marginBottom: '16px',
-                fontSize: '13px', color: '#dc2626', display: 'flex', alignItems: 'center', gap: '8px',
-              }}>
-                <span>⚠️</span> {error}
+              <div className="bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-red-600 dark:text-red-300 flex items-center gap-2">
+                <span>⚠️</span>
+                <span>{error}</span>
               </div>
             )}
 
@@ -228,64 +192,49 @@ export default function AuthModal() {
               id="auth-submit"
               type="submit"
               disabled={loading}
-              style={{
-                width: '100%', padding: '13px',
-                background: loading ? '#a5b4fc' : 'linear-gradient(135deg, #6366f1, #8b5cf6)',
-                color: 'white', border: 'none', borderRadius: '12px',
-                fontSize: '15px', fontWeight: '700', cursor: loading ? 'not-allowed' : 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                transition: 'all 0.2s ease',
-                boxShadow: loading ? 'none' : '0 4px 16px rgba(99,102,241,0.35)',
-              }}
+              className="w-full py-3 btn-primary rounded-xl text-sm sm:text-[15px] font-bold flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 mt-2"
             >
               {loading ? (
-                <><Loader2 size={18} style={{ animation: 'spin 1s linear infinite' }} /> Đang xử lý...</>
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Đang xử lý...</span>
+                </>
               ) : (
-                <>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'} <ArrowRight size={16} /></>
+                <>
+                  <span>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </>
               )}
             </button>
           </form>
 
           {/* Divider */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: '12px',
-            margin: '20px 0', color: '#cbd5e1', fontSize: '13px',
-          }}>
-            <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
-            <span style={{ color: '#94a3b8', fontWeight: '500' }}>hoặc</span>
-            <div style={{ flex: 1, height: '1px', background: '#e2e8f0' }} />
+          <div className="flex items-center gap-3 my-5">
+            <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700/80" />
+            <span className="text-xs font-medium text-slate-400 dark:text-slate-500">hoặc</span>
+            <div className="flex-1 h-px bg-slate-200 dark:bg-slate-700/80" />
           </div>
 
           {/* Google Sign-In */}
           <GoogleSignInButton onSuccess={loginWithGoogle} />
 
           {/* Features teaser */}
-          <div style={{
-            marginTop: '28px', paddingTop: '20px',
-            borderTop: '1px solid #f1f5f9',
-            display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'center',
-          }}>
-            {['📁 PDF & Ảnh', '🌐 URL', '💬 Chat AI', '📊 Knowledge Graph'].map(f => (
-              <span key={f} style={{
-                fontSize: '12px', color: '#64748b', background: '#f8fafc',
-                padding: '4px 10px', borderRadius: '20px', border: '1px solid #e2e8f0',
-              }}>
+          <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex gap-1.5 sm:gap-2 flex-wrap justify-center">
+            {['📁 PDF & Ảnh OCR', '🌐 URL', '💬 Hybrid GraphRAG', '📊 Knowledge Graph'].map((f) => (
+              <span
+                key={f}
+                className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-200/80 dark:border-slate-700/80"
+              >
                 {f}
               </span>
             ))}
           </div>
         </div>
 
-        <p style={{ textAlign: 'center', marginTop: '20px', fontSize: '12px', color: '#94a3b8' }}>
+        <p className="text-center mt-5 text-xs text-slate-400 dark:text-slate-500">
           Bằng cách tiếp tục, bạn đồng ý với Điều khoản dịch vụ của chúng tôi.
         </p>
       </div>
-
-      <style>{`
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        input:focus { outline: none; border-color: #6366f1 !important; box-shadow: 0 0 0 3px rgba(99,102,241,0.12) !important; }
-        button:not([disabled]):hover { opacity: 0.92; transform: translateY(-1px); }
-      `}</style>
     </div>
   )
 }
@@ -293,10 +242,9 @@ export default function AuthModal() {
 // ── Google Sign-In Button ─────────────────────────────────────────────────────
 
 function GoogleSignInButton({ onSuccess }) {
-  const [loading, setLoading] = useState(false)
+  const [loading] = useState(false)
 
   const handleGoogleClick = () => {
-    // Show instruction since we need Google Client ID configured
     alert('Để sử dụng đăng nhập Google, vui lòng điền GOOGLE_CLIENT_ID vào backend/.env và tích hợp Google Sign-In SDK ở frontend.')
   }
 
@@ -306,33 +254,15 @@ function GoogleSignInButton({ onSuccess }) {
       type="button"
       onClick={handleGoogleClick}
       disabled={loading}
-      style={{
-        width: '100%', padding: '13px',
-        background: 'white', border: '1.5px solid #e2e8f0',
-        borderRadius: '12px', fontSize: '14px', fontWeight: '600',
-        cursor: 'pointer', display: 'flex', alignItems: 'center',
-        justifyContent: 'center', gap: '10px', color: '#374151',
-        transition: 'all 0.2s ease',
-        boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-      }}
+      className="w-full py-3 px-4 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-700/90 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-2.5 transition-all shadow-sm"
     >
-      {/* Google logo SVG */}
       <svg width="18" height="18" viewBox="0 0 18 18">
-        <path fill="#4285F4" d="M16.51 8H8.98v3h4.3c-.18 1-.74 1.48-1.6 2.04v2.01h2.6a7.8 7.8 0 0 0 2.38-5.88c0-.57-.05-.66-.15-1.18z"/>
-        <path fill="#34A853" d="M8.98 17c2.16 0 3.97-.72 5.3-1.94l-2.6-2a4.8 4.8 0 0 1-7.18-2.54H1.83v2.07A8 8 0 0 0 8.98 17z"/>
-        <path fill="#FBBC05" d="M4.5 10.52a4.8 4.8 0 0 1 0-3.04V5.41H1.83a8 8 0 0 0 0 7.18l2.67-2.07z"/>
-        <path fill="#EA4335" d="M8.98 4.18c1.17 0 2.23.4 3.06 1.2l2.3-2.3A8 8 0 0 0 1.83 5.4L4.5 7.49a4.77 4.77 0 0 1 4.48-3.31z"/>
+        <path fill="#4285F4" d="M16.51 8H8.98v3h4.3c-.18 1-.74 1.48-1.6 2.04v2.01h2.6a7.8 7.8 0 0 0 2.38-5.88c0-.57-.05-.66-.15-1.18z" />
+        <path fill="#34A853" d="M8.98 17c2.16 0 3.97-.72 5.3-1.94l-2.6-2a4.8 4.8 0 0 1-7.18-2.54H1.83v2.07A8 8 0 0 0 8.98 17z" />
+        <path fill="#FBBC05" d="M4.5 10.52a4.8 4.8 0 0 1 0-3.04V5.41H1.83a8 8 0 0 0 0 7.18l2.67-2.07z" />
+        <path fill="#EA4335" d="M8.98 4.18c1.17 0 2.23.4 3.06 1.2l2.3-2.3A8 8 0 0 0 1.83 5.4L4.5 7.49a4.77 4.77 0 0 1 4.48-3.31z" />
       </svg>
-      Đăng nhập với Google
+      <span>Đăng nhập với Google</span>
     </button>
   )
-}
-
-// ── Shared Styles ─────────────────────────────────────────────────────────────
-
-const inputStyle = {
-  width: '100%', padding: '11px 14px 11px 40px',
-  border: '1.5px solid #e2e8f0', borderRadius: '10px',
-  fontSize: '14px', color: '#0f172a', background: '#fafafa',
-  transition: 'all 0.2s ease', boxSizing: 'border-box',
 }

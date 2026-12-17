@@ -34,7 +34,8 @@ settings = get_settings()
 # Supported file extensions
 SUPPORTED_PDF_EXTENSIONS = {".pdf"}
 SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}
-SUPPORTED_EXTENSIONS = SUPPORTED_PDF_EXTENSIONS | SUPPORTED_IMAGE_EXTENSIONS
+SUPPORTED_DOCX_EXTENSIONS = {".docx"}
+SUPPORTED_EXTENSIONS = SUPPORTED_PDF_EXTENSIONS | SUPPORTED_IMAGE_EXTENSIONS | SUPPORTED_DOCX_EXTENSIONS
 
 
 def _get_file_type(filename: str) -> FileType:
@@ -44,6 +45,8 @@ def _get_file_type(filename: str) -> FileType:
         return FileType.PDF
     elif ext in SUPPORTED_IMAGE_EXTENSIONS:
         return FileType.IMAGE
+    elif ext in SUPPORTED_DOCX_EXTENSIONS:
+        return FileType.DOCX
     else:
         raise ValueError(f"Unsupported file type: {ext}")
 

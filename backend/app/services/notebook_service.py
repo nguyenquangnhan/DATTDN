@@ -26,8 +26,10 @@ from app.services.document_processor import (
     extract_text_from_pdf_async,
     extract_text_from_image,
     extract_text_from_image_async,
+    extract_text_from_docx_async,
     extract_text_from_url,
     chunk_text,
+    chunk_pages,
 )
 from anyio.to_thread import run_sync
 from app.services.embedding_service import embed_and_store_chunks
@@ -236,6 +238,8 @@ async def process_uploaded_file(
             result = await extract_text_from_pdf_async(file_path)
         elif file_type == FileType.IMAGE:
             result = await extract_text_from_image_async(file_path)
+        elif file_type == FileType.DOCX:
+            result = await extract_text_from_docx_async(file_path)
         else:
             raise ValueError(f"Unsupported file type: {file_type}")
 
@@ -249,8 +253,13 @@ async def process_uploaded_file(
         # Update source with page count
         source.page_count = result.get("page_count")
 
-        # Chunk the text
-        chunks = chunk_text(text)
+        # Chunk the text (preserving page numbers when available)
+        if result.get("pages"):
+            chunks, page_numbers = chunk_pages(result["pages"])
+        else:
+            chunks = chunk_text(text)
+            page_numbers = [1] * len(chunks) if file_type == FileType.IMAGE else None
+
         if not chunks:
             source.status = SourceStatus.ERROR
             source.error_message = "Text extraction succeeded but no chunks could be created"
@@ -258,7 +267,7 @@ async def process_uploaded_file(
             return source
 
         # Embed and store chunks
-        await embed_and_store_chunks(db, source.id, chunks)
+        await embed_and_store_chunks(db, source.id, chunks, page_numbers=page_numbers)
         await db.refresh(source)
 
         logger.info(

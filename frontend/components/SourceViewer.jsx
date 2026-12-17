@@ -169,8 +169,8 @@ export default function SourceViewer({ source, onClose }) {
           </button>
         </div>
 
-        <div className="bg-slate-50 rounded-xl p-5 border border-slate-200/60 max-h-[380px] overflow-y-auto">
-          <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed selection:bg-blue-100 font-sans">
+        <div className="bg-slate-50 dark:bg-slate-900/80 rounded-xl p-4 sm:p-5 border border-slate-200/60 dark:border-slate-800 max-h-[380px] overflow-y-auto">
+          <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed selection:bg-blue-100 dark:selection:bg-blue-500/30 font-sans">
             {source.content_preview}
           </p>
         </div>
@@ -189,14 +189,14 @@ export default function SourceViewer({ source, onClose }) {
     ]
 
     return (
-      <div className="space-y-0 divide-y divide-slate-100">
+      <div className="space-y-0 divide-y divide-slate-100 dark:divide-slate-800">
         {infoItems.map((item, idx) => (
-          <div key={idx} className="flex items-center justify-between py-3.5">
-            <span className="text-xs text-slate-500 uppercase tracking-wider font-medium">{item.label}</span>
+          <div key={idx} className="flex items-center justify-between py-3.5 gap-3">
+            <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider font-medium">{item.label}</span>
             {item.badge ? (
               item.badge
             ) : (
-              <span className="text-sm text-slate-700 font-medium text-right max-w-[60%] truncate" title={String(item.value)}>
+              <span className="text-sm text-slate-700 dark:text-slate-200 font-medium text-right max-w-[60%] truncate" title={String(item.value)}>
                 {item.value}
               </span>
             )}
@@ -232,20 +232,20 @@ export default function SourceViewer({ source, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="glass-card rounded-2xl shadow-2xl max-w-2xl w-full mx-4 max-h-[85vh] overflow-hidden flex flex-col animate-slide-up"
+        className="glass-card rounded-2xl shadow-2xl max-w-2xl w-full mx-3 sm:mx-4 max-h-[85vh] overflow-hidden flex flex-col animate-slide-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200/60 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-slate-800 px-4 sm:px-6 py-4">
           <div className="flex items-center space-x-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
-              <FileIcon className="h-4.5 w-4.5 text-blue-600" />
+            <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-500/15 flex items-center justify-center flex-shrink-0">
+              <FileIcon className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-slate-800 truncate">
+              <h2 className="text-base font-semibold text-slate-800 dark:text-slate-100 truncate">
                 {source.original_name}
               </h2>
-              <p className="text-xs text-slate-400 capitalize">{source.file_type}</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 capitalize">{source.file_type}</p>
             </div>
           </div>
           <button

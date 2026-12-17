@@ -105,21 +105,21 @@ export default function DocumentUpload({ notebookId }) {
   }
 
   return (
-    <div className="surface-card rounded-xl p-6">
-      <h2 className="text-base font-semibold text-slate-800 mb-4">Upload Documents</h2>
+    <div className="surface-card rounded-2xl p-4 sm:p-5">
+      <h2 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 mb-3.5">Tải tài liệu lên</h2>
 
       {!notebookId && (
-        <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-700">
-          Please select or create a notebook first.
+        <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 rounded-xl text-sm text-amber-700 dark:text-amber-300">
+          Vui lòng chọn hoặc tạo notebook trước.
         </div>
       )}
 
       {/* File Upload Area */}
       <div
-        className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-all duration-200 ${
-          dragActive 
-            ? 'border-blue-500/50 bg-blue-50/50' 
-            : 'border-slate-200 hover:border-slate-300'
+        className={`relative border-2 border-dashed rounded-xl p-5 sm:p-6 text-center transition-all duration-200 ${
+          dragActive
+            ? 'border-blue-500/60 bg-blue-50/60 dark:bg-blue-500/10'
+            : 'border-slate-200 dark:border-slate-700 hover:border-blue-300 dark:hover:border-blue-500/50 hover:bg-slate-50/50 dark:hover:bg-slate-800/50'
         } ${isUploading || !notebookId ? 'opacity-40 pointer-events-none' : ''}`}
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
@@ -135,47 +135,47 @@ export default function DocumentUpload({ notebookId }) {
           disabled={isUploading || !notebookId}
         />
 
-        <div className="w-12 h-12 mx-auto mb-4 rounded-xl bg-slate-100 flex items-center justify-center">
-          <Upload className="h-6 w-6 text-slate-400" />
+        <div className="w-11 h-11 mx-auto mb-3 rounded-xl bg-blue-50 dark:bg-blue-500/15 border border-blue-100 dark:border-blue-500/25 flex items-center justify-center">
+          <Upload className="h-5 w-5 text-blue-600 dark:text-blue-400" />
         </div>
-        <p className="text-sm text-slate-600 mb-1">
-          {dragActive ? 'Drop files here' : 'Click to upload or drag and drop'}
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">
+          {dragActive ? 'Thả file vào đây' : 'Nhấn để chọn hoặc kéo thả file'}
         </p>
-        <p className="text-xs text-slate-400">
-          PDF and Image files (PNG, JPG, WebP) — max 10MB each
+        <p className="text-xs text-slate-400 dark:text-slate-500">
+          Hỗ trợ PDF, Word (.docx) &amp; Ảnh (PNG, JPG, WebP) — tối đa 10MB/file
         </p>
 
         {isUploading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/80 rounded-xl">
+          <div className="absolute inset-0 flex items-center justify-center bg-white/85 dark:bg-slate-900/85 rounded-xl">
             <div className="flex items-center space-x-2">
               <div className="animate-spin rounded-full h-5 w-5 border-2 border-blue-500/20 border-t-blue-500"></div>
-              <span className="text-sm text-slate-600">Processing...</span>
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-200">Đang xử lý...</span>
             </div>
           </div>
         )}
       </div>
 
       {/* URL Input */}
-      <div className="mt-5">
+      <div className="mt-4">
         <form onSubmit={handleUrlSubmit} className="space-y-3">
-          <div className="flex space-x-2">
-            <div className="flex-1">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex-1 min-w-0">
               <input
                 type="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="Enter website URL to process..."
-                className="w-full px-4 py-2.5 input-dark rounded-xl text-sm"
+                placeholder="Nhập đường dẫn website (URL)..."
+                className="w-full px-3.5 py-2.5 input-dark rounded-xl text-sm"
                 disabled={isUploading || !notebookId}
               />
             </div>
             <button
               type="submit"
               disabled={isUploading || !url.trim() || !notebookId}
-              className="btn-primary px-4 py-2.5 rounded-xl flex items-center space-x-2 text-sm"
+              className="btn-primary px-4 py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-sm font-medium flex-shrink-0"
             >
               <Link2 className="h-4 w-4" />
-              <span>Add URL</span>
+              <span>Thêm URL</span>
             </button>
           </div>
         </form>

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Share2, Loader, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { getNotebookGraph } from '../lib/api'
+import { useTheme } from '../context/ThemeContext'
 
 // Dynamic import for react-force-graph-2d (requires window)
 let ForceGraph2D = null
@@ -25,11 +26,14 @@ function getNodeColor(type) {
 }
 
 export default function KnowledgeGraph({ notebookId }) {
+  const { theme } = useTheme()
+  const isDark = theme === 'dark'
   const [graphData, setGraphData] = useState({ nodes: [], links: [] })
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [hoveredNode, setHoveredNode] = useState(null)
   const [graphReady, setGraphReady] = useState(false)
+  const [dimensions, setDimensions] = useState({ width: 600, height: 420 })
   const graphRef = useRef(null)
   const containerRef = useRef(null)
 
@@ -39,6 +43,23 @@ export default function KnowledgeGraph({ notebookId }) {
       ForceGraph2D = mod.default
       setGraphReady(true)
     })
+  }, [])
+
+  // Responsive canvas sizing via ResizeObserver
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const updateSize = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setDimensions({ width: el.clientWidth, height: el.clientHeight })
+      }
+    }
+
+    updateSize()
+    const observer = new ResizeObserver(updateSize)
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [])
 
   const loadGraph = useCallback(async () => {
@@ -97,38 +118,44 @@ export default function KnowledgeGraph({ notebookId }) {
   if (!notebookId) return null
 
   return (
-    <div className="surface-card rounded-xl overflow-hidden flex flex-col h-[500px] relative">
+    <div className="surface-card rounded-2xl overflow-hidden flex flex-col h-[calc(100vh-14rem)] lg:h-[calc(100vh-11.5rem)] min-h-[420px] max-h-[780px] relative">
       {/* Header */}
-      <div className="border-b border-slate-200/60 px-5 py-3 flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center space-x-2">
-          <Share2 className="h-5 w-5 text-violet-500" />
-          <h2 className="text-base font-semibold text-slate-800">Knowledge Graph</h2>
-          {graphData.nodes.length > 0 && (
-            <span className="text-xs text-slate-500 ml-1">
-              ({graphData.nodes.length} entities, {graphData.links.length} relations)
-            </span>
-          )}
+      <div className="border-b border-slate-200/70 dark:border-slate-800 px-4 sm:px-5 py-3 flex items-center justify-between gap-2 flex-shrink-0 bg-white/60 dark:bg-slate-900/60">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-violet-50 dark:bg-violet-500/15 border border-violet-100 dark:border-violet-500/25 flex items-center justify-center flex-shrink-0">
+            <Share2 className="h-4 w-4 text-violet-600 dark:text-violet-400" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 truncate">
+              Đồ thị tri thức
+            </h2>
+            {graphData.nodes.length > 0 && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {graphData.nodes.length} thực thể · {graphData.links.length} quan hệ
+              </p>
+            )}
+          </div>
         </div>
         <div className="flex items-center space-x-1">
           <button
             onClick={handleZoomIn}
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-            title="Zoom in"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            title="Phóng to"
           >
             <ZoomIn className="h-4 w-4" />
           </button>
           <button
             onClick={handleZoomOut}
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-            title="Zoom out"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            title="Thu nhỏ"
           >
             <ZoomOut className="h-4 w-4" />
           </button>
           <button
             onClick={loadGraph}
             disabled={isLoading}
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-            title="Refresh"
+            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+            title="Tải lại"
           >
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
@@ -138,14 +165,14 @@ export default function KnowledgeGraph({ notebookId }) {
       {/* Graph Area */}
       <div className="flex-1 relative" ref={containerRef}>
         {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white/80 z-10">
+          <div className="absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-slate-900/80 z-10">
             <div className="flex items-center space-x-2">
               <Loader className="h-5 w-5 animate-spin text-blue-500" />
-              <span className="text-sm text-slate-600">Loading graph...</span>
+              <span className="text-sm text-slate-600 dark:text-slate-300">Đang tải đồ thị...</span>
             </div>
           </div>
         )}
- 
+
         {error && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="text-center p-4">
@@ -159,7 +186,7 @@ export default function KnowledgeGraph({ notebookId }) {
             </div>
           </div>
         )}
- 
+
         {!isLoading && !error && graphData.nodes.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="text-center">
@@ -176,8 +203,8 @@ export default function KnowledgeGraph({ notebookId }) {
           <ForceGraph2D
             ref={graphRef}
             graphData={graphData}
-            width={containerRef.current?.clientWidth || 400}
-            height={containerRef.current?.clientHeight || 350}
+            width={dimensions.width}
+            height={dimensions.height}
             backgroundColor="transparent"
             nodeLabel={(node) =>
               `${node.name} (${node.type})${node.description ? '\n' + node.description : ''}`
@@ -205,15 +232,15 @@ export default function KnowledgeGraph({ notebookId }) {
                 ctx.font = `${fontSize}px Inter, system-ui, sans-serif`
                 ctx.textAlign = 'center'
                 ctx.textBaseline = 'top'
-                ctx.fillStyle = '#334155'
+                ctx.fillStyle = isDark ? '#e2e8f0' : '#334155'
                 ctx.fillText(label, node.x, node.y + nodeR + 3)
               }
             }}
             linkLabel={(link) => link.type}
-            linkColor={() => 'rgba(148, 163, 184, 0.15)'}
+            linkColor={() => (isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(148, 163, 184, 0.2)')}
             linkDirectionalArrowLength={4}
             linkDirectionalArrowRelPos={1}
-            linkDirectionalArrowColor={() => 'rgba(148, 163, 184, 0.3)'}
+            linkDirectionalArrowColor={() => (isDark ? 'rgba(148, 163, 184, 0.5)' : 'rgba(148, 163, 184, 0.35)')}
             linkCurvature={0.1}
             onNodeHover={(node) => setHoveredNode(node)}
             onNodeClick={(node) => {
@@ -248,7 +275,7 @@ export default function KnowledgeGraph({ notebookId }) {
           </div>
         </div>
       )}
- 
+
       {/* Hovered Node Info */}
       {hoveredNode && (
         <div className="absolute bottom-12 left-4 glass-card rounded-xl p-3 max-w-xs z-20 animate-fade-in">

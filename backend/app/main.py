@@ -1,5 +1,6 @@
 """DocuGraph RAG Backend - FastAPI Application Entry Point"""
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -9,8 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import init_db
+from app.services.embedding_service import _get_embeddings
 from app.services.neo4j_service import init_neo4j
-from app.routers import notebooks, sources, chat, graph, auth
+from app.routers import notebooks, sources, chat, graph, auth, study, groups, battle
 
 # Configure logging
 logging.basicConfig(
@@ -47,6 +49,14 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("✅ Gemini API key configured")
 
+    # Warm-up local fine-tuned embedding model so first request has zero cold-start delay
+    if settings.EMBEDDING_PROVIDER.strip().lower() == "local":
+        try:
+            logger.info("🔥 Warming up local fine-tuned embedding model...")
+            await asyncio.to_thread(_get_embeddings)
+        except Exception as e:
+            logger.warning(f"⚠️  Could not warm up local embedding model: {e}")
+
     logger.info("✅ DocuGraph RAG Backend ready!")
 
     yield
@@ -63,14 +73,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS middleware (supports "*" via regex so credentials still work on cloud deploys)
+_cors_origins = settings.cors_origins_list
+if "*" in _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=".*",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 # Include routers
 app.include_router(auth.router)
@@ -78,15 +98,21 @@ app.include_router(notebooks.router)
 app.include_router(sources.router)
 app.include_router(chat.router)
 app.include_router(graph.router)
+app.include_router(study.router)
+app.include_router(groups.router)
+app.include_router(battle.router)
 
 
 # Health check
 @app.get("/api/health")
 async def health_check():
+    from app.services.llm_service import get_active_llm_info
+
     return {
         "status": "healthy",
         "service": "notebooklm-backend",
         "version": "0.1.0",
+        "llm": get_active_llm_info(),
     }
 
 

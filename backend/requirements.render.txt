@@ -1,0 +1,36 @@
+# Lightweight dependencies for Render Free Tier (512MB RAM)
+# Uses Gemini 768-dim Embeddings + Gemini Vision OCR (no PyTorch / PaddleOCR overhead)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+
+# AI / RAG / Multi-LLM
+google-genai>=1.0.0
+langchain>=0.3
+langchain-google-genai>=2.0
+langchain-text-splitters>=0.3
+
+# Database (Neon PostgreSQL + Neo4j AuraDB)
+sqlalchemy[asyncio]>=2.0
+asyncpg>=0.30
+neo4j>=5.12.0
+
+# Document Processing (PDF, DOCX, Images)
+pymupdf>=1.24
+python-docx>=1.1.0
+pillow>=10.0
+
+# Web Scraping & HTTP (OpenAI + Groq + URL fetcher)
+beautifulsoup4>=4.12
+httpx>=0.27
+
+# Authentication
+pyjwt>=2.8.0
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.0.0
+email-validator>=2.0.0
+
+# Utils
+python-dotenv>=1.0
+pydantic-settings>=2.0
+aiofiles>=24.0

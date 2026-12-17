@@ -21,6 +21,7 @@ from app.services.notebook_service import (
     clear_chat_history,
 )
 from app.services.rag_service import generate_rag_response, generate_rag_response_stream
+from app.services.study_service import user_can_access_notebook
 
 router = APIRouter(prefix="/api/notebooks/{notebook_id}/chat", tags=["chat"])
 
@@ -44,6 +45,8 @@ async def chat_endpoint(
     notebook = await get_notebook(db, notebook_id)
     if not notebook:
         raise HTTPException(status_code=404, detail="Notebook not found")
+    if not await user_can_access_notebook(db, notebook, current_user.id):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập notebook này")
 
     # Save user message
     await save_chat_message(db, notebook_id, "user", data.message)
@@ -108,6 +111,8 @@ async def chat_sync_endpoint(
     notebook = await get_notebook(db, notebook_id)
     if not notebook:
         raise HTTPException(status_code=404, detail="Notebook not found")
+    if not await user_can_access_notebook(db, notebook, current_user.id):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập notebook này")
 
     # Save user message
     await save_chat_message(db, notebook_id, "user", data.message)
@@ -140,6 +145,8 @@ async def get_history_endpoint(
     notebook = await get_notebook(db, notebook_id)
     if not notebook:
         raise HTTPException(status_code=404, detail="Notebook not found")
+    if not await user_can_access_notebook(db, notebook, current_user.id):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập notebook này")
 
     messages = await get_chat_history(db, notebook_id)
     return [ChatMessageResponse.model_validate(m) for m in messages]
@@ -155,6 +162,8 @@ async def clear_history_endpoint(
     notebook = await get_notebook(db, notebook_id)
     if not notebook:
         raise HTTPException(status_code=404, detail="Notebook not found")
+    if not await user_can_access_notebook(db, notebook, current_user.id):
+        raise HTTPException(status_code=403, detail="Bạn không có quyền truy cập notebook này")
 
     count = await clear_chat_history(db, notebook_id)
     return {"message": f"Cleared {count} messages"}

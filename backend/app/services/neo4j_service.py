@@ -4,20 +4,17 @@ Handles storage of document chunks, vector embeddings, and Knowledge Graph
 (entities & relationships) in Neo4j.
 """
 
-import json
 import logging
 from neo4j import GraphDatabase
 from pydantic import BaseModel
-from google import genai
-from google.genai import types
 
 from app.config import get_settings
+from app.services.llm_service import generate_json_completion
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _driver = None
-_gemini_client = None
 
 
 def get_neo4j_driver():
@@ -29,14 +26,6 @@ def get_neo4j_driver():
             auth=(settings.NEO4J_USERNAME, settings.NEO4J_PASSWORD)
         )
     return _driver
-
-
-def get_gemini_client():
-    """Lazy-load the Google GenAI client."""
-    global _gemini_client
-    if _gemini_client is None:
-        _gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
-    return _gemini_client
 
 
 # ── Pydantic Schemas for Gemini Structured Output ───────────────────────────
@@ -73,17 +62,49 @@ def init_neo4j():
         # Create constraint for Unique Chunk ID
         session.run("CREATE CONSTRAINT UNIQUE_CHUNK_ID IF NOT EXISTS FOR (c:Chunk) REQUIRE c.id IS UNIQUE")
 
-        # Create Vector Index for Chunk Node using db.index.vector.createNodeIndex
+        # Create Vector Index for Chunk Node (Cypher DDL for Neo4j 5.13+/AuraDB, fallback for 5.12)
         try:
             result = session.run("SHOW INDEXES YIELD name")
             indexes = [row["name"] for row in result]
-            if "chunk_vector_index" not in indexes:
-                session.run("CALL db.index.vector.createNodeIndex('chunk_vector_index', 'Chunk', 'embedding', 768, 'cosine')")
-                logger.info("Neo4j vector index 'chunk_vector_index' created.")
-            else:
-                logger.info("Neo4j vector index 'chunk_vector_index' already exists.")
-        except Exception as e:
-            logger.error(f"Error creating vector index: {e}")
+        except Exception:
+            indexes = []
+
+        if "chunk_vector_index" not in indexes:
+            try:
+                session.run(
+                    """
+                    CREATE VECTOR INDEX chunk_vector_index IF NOT EXISTS
+                    FOR (c:Chunk) ON (c.embedding)
+                    OPTIONS {indexConfig: {
+                        `vector.dimensions`: 768,
+                        `vector.similarity_function`: 'cosine'
+                    }}
+                    """
+                )
+                logger.info("Neo4j vector index 'chunk_vector_index' created (Cypher DDL).")
+            except Exception:
+                try:
+                    session.run(
+                        "CALL db.index.vector.createNodeIndex('chunk_vector_index', 'Chunk', 'embedding', 768, 'cosine')"
+                    )
+                    logger.info("Neo4j vector index 'chunk_vector_index' created (legacy proc).")
+                except Exception as e:
+                    logger.error(f"Error creating Neo4j vector index: {e}")
+        else:
+            logger.info("Neo4j vector index 'chunk_vector_index' already exists.")
+
+        # Create Full-Text Index on Chunk.content for Hybrid Search (Vector + Keyword RRF)
+        if "chunk_fulltext_index" not in indexes:
+            try:
+                session.run(
+                    "CREATE FULLTEXT INDEX chunk_fulltext_index IF NOT EXISTS "
+                    "FOR (c:Chunk) ON EACH [c.content]"
+                )
+                logger.info("Neo4j full-text index 'chunk_fulltext_index' created.")
+            except Exception as e:
+                logger.error(f"Error creating Neo4j full-text index: {e}")
+        else:
+            logger.info("Neo4j full-text index 'chunk_fulltext_index' already exists.")
 
 
 # ── Ingestion ────────────────────────────────────────────────────────────────
@@ -93,7 +114,9 @@ async def save_chunks_to_neo4j(
     source_id: str,
     source_name: str,
     chunks: list[str],
-    embeddings: list[list[float]]
+    embeddings: list[list[float]],
+    source_type: str = "pdf",
+    page_numbers: list[int | None] | None = None,
 ):
     """Save document chunks and their embeddings into Neo4j."""
     driver = get_neo4j_driver()
@@ -113,13 +136,14 @@ async def save_chunks_to_neo4j(
         session.run(
             """
             MERGE (n:Notebook {id: $notebook_id})
-            CREATE (s:Source {id: $source_id, name: $source_name})
+            CREATE (s:Source {id: $source_id, name: $source_name, type: $source_type})
             CREATE (s)-[:BELONGS_TO]->(n)
             """,
             {
                 "notebook_id": str(notebook_id),
                 "source_id": str(source_id),
-                "source_name": source_name
+                "source_name": source_name,
+                "source_type": source_type,
             }
         )
 
@@ -129,7 +153,12 @@ async def save_chunks_to_neo4j(
                 "id": f"{source_id}_{idx}",
                 "content": content,
                 "index": idx,
-                "embedding": emb
+                "embedding": emb,
+                "page_number": (
+                    page_numbers[idx]
+                    if page_numbers and idx < len(page_numbers)
+                    else None
+                ),
             }
             for idx, (content, emb) in enumerate(zip(chunks, embeddings))
         ]
@@ -142,7 +171,8 @@ async def save_chunks_to_neo4j(
                 id: c_data.id,
                 content: c_data.content,
                 index: c_data.index,
-                embedding: c_data.embedding
+                embedding: c_data.embedding,
+                page_number: c_data.page_number
             })
             CREATE (c)-[:PART_OF]->(s)
             """,
@@ -158,8 +188,7 @@ async def extract_and_save_graph(
     source_id: str,
     chunks: list[str]
 ):
-    """Parse entities and relationships using Gemini and save to Neo4j."""
-    client = get_gemini_client()
+    """Parse entities and relationships using configured LLM (Gemini/Groq/OpenAI) and save to Neo4j."""
     driver = get_neo4j_driver()
 
     logger.info(f"Extracting Knowledge Graph from {len(chunks)} chunks for source {source_id}...")
@@ -167,24 +196,20 @@ async def extract_and_save_graph(
     for idx, chunk_text in enumerate(chunks):
         chunk_id = f"{source_id}_{idx}"
         try:
-            response = await client.aio.models.generate_content(
-                model=settings.CHAT_MODEL,
-                contents=f"Extract knowledge graph from this text chunk:\n\n{chunk_text}",
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=ExtractedKnowledgeGraph,
-                    system_instruction=(
-                        "You are an expert at extracting entities and relationships to build a Knowledge Graph. "
-                        "Identify the key entities (Person, Organization, Location, Concept, Event, etc.) and "
-                        "the relationships between them from the provided text. Keep entity names normalized (same entity should have the same name)."
-                    )
-                )
+            graph_data = await generate_json_completion(
+                prompt=f"Extract knowledge graph from this text chunk:\n\n{chunk_text}",
+                schema=ExtractedKnowledgeGraph,
+                system_instruction=(
+                    "You are an expert at extracting entities and relationships to build a Knowledge Graph. "
+                    "Identify the key entities (Person, Organization, Location, Concept, Event, etc.) and "
+                    "the relationships between them from the provided text. Keep entity names normalized (same entity should have the same name)."
+                ),
+                temperature=0.2,
             )
 
-            if not response.text:
+            if not graph_data:
                 continue
 
-            graph_data = json.loads(response.text)
             entities = graph_data.get("entities", [])
             relationships = graph_data.get("relationships", [])
 

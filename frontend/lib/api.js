@@ -5,7 +5,7 @@
  * This client provides functions to interact with the backend API.
  */
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
 
 // ── Token Management ──────────────────────────────────────────────────────────
 
@@ -249,5 +249,120 @@ export async function clearChatHistory(notebookId) {
 
 export async function getNotebookGraph(notebookId) {
   const res = await apiFetch(`/api/notebooks/${notebookId}/graph`);
+  return res.json();
+}
+
+// ── Smart Summary & AI Quiz (Study Assistant) ────────────────────────────────
+
+export async function getNotebookSummary(notebookId) {
+  const res = await apiFetch(`/api/notebooks/${notebookId}/study/summary`);
+  return res.json();
+}
+
+export async function generateNotebookSummary(notebookId, forceRegenerate = false) {
+  const res = await apiFetch(`/api/notebooks/${notebookId}/study/summary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force_regenerate: forceRegenerate }),
+  });
+  return res.json();
+}
+
+export async function getNotebookQuiz(notebookId) {
+  const res = await apiFetch(`/api/notebooks/${notebookId}/study/quiz`);
+  return res.json();
+}
+
+export async function generateNotebookQuiz(notebookId, numQuestions = 5, forceRegenerate = false) {
+  const res = await apiFetch(`/api/notebooks/${notebookId}/study/quiz`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ num_questions: numQuestions, force_regenerate: forceRegenerate }),
+  });
+  return res.json();
+}
+
+// ── Study Groups (Zero-Token Sharing) ────────────────────────────────────────
+
+export async function getStudyGroups() {
+  const res = await apiFetch('/api/groups');
+  return res.json();
+}
+
+export async function createStudyGroup(name, description = '') {
+  const res = await apiFetch('/api/groups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, description }),
+  });
+  return res.json();
+}
+
+export async function joinStudyGroup(inviteCode) {
+  const res = await apiFetch('/api/groups/join', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ invite_code: inviteCode }),
+  });
+  return res.json();
+}
+
+export async function getStudyGroupDetail(groupId) {
+  const res = await apiFetch(`/api/groups/${groupId}`);
+  return res.json();
+}
+
+export async function shareNotebookToGroup(groupId, notebookId) {
+  const res = await apiFetch(`/api/groups/${groupId}/share`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notebook_id: notebookId }),
+  });
+  return res.json();
+}
+
+export async function leaveStudyGroup(groupId) {
+  const res = await apiFetch(`/api/groups/${groupId}/leave`, {
+    method: 'DELETE',
+  });
+  return res.json();
+}
+
+// ── Multiplayer Quiz Battle ──────────────────────────────────────────────────
+
+export async function createBattleRoom(notebookId, numQuestions = 5) {
+  const res = await apiFetch('/api/battle/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notebook_id: notebookId, num_questions: numQuestions }),
+  });
+  return res.json();
+}
+
+export async function joinBattleRoom(roomCode) {
+  const res = await apiFetch(`/api/battle/rooms/${encodeURIComponent(roomCode)}/join`, {
+    method: 'POST',
+  });
+  return res.json();
+}
+
+export async function startBattleRoom(roomCode) {
+  const res = await apiFetch(`/api/battle/rooms/${encodeURIComponent(roomCode)}/start`, {
+    method: 'POST',
+  });
+  return res.json();
+}
+
+export async function getBattleRoom(roomCode) {
+  const res = await apiFetch(`/api/battle/rooms/${encodeURIComponent(roomCode)}`);
+  return res.json();
+}
+
+export async function submitBattleAnswer(roomCode, questionIndex, optionIndex) {
+  const res = await apiFetch(`/api/battle/rooms/${encodeURIComponent(roomCode)}/answer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question_index: questionIndex, option_index: optionIndex }),
+  });
   return res.json();
 }

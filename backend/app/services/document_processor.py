@@ -5,6 +5,7 @@ Also handles text chunking for embedding.
 """
 
 import asyncio
+import importlib.util
 import logging
 import os
 import tempfile
@@ -24,6 +25,11 @@ settings = get_settings()
 
 # Lazy-load PaddleOCR to avoid slow startup
 _ocr_instance = None
+
+
+def _has_paddleocr() -> bool:
+    """Return True if paddleocr is installed in the current environment."""
+    return importlib.util.find_spec("paddleocr") is not None
 
 
 def _get_ocr():
@@ -260,11 +266,14 @@ async def extract_text_from_pdf_async(file_path: str) -> dict:
 
     # Step 1: Try selectable text
     pages_text = []
+    pages_data = []
     for page_num in range(page_count):
         page = doc[page_num]
         text = page.get_text("text")
         if text.strip():
-            pages_text.append(text.strip())
+            cleaned = text.strip()
+            pages_text.append(cleaned)
+            pages_data.append({"page_number": page_num + 1, "text": cleaned})
 
     full_text = "\n\n".join(pages_text)
 
@@ -272,6 +281,7 @@ async def extract_text_from_pdf_async(file_path: str) -> dict:
         doc.close()
         return {
             "text": full_text,
+            "pages": pages_data,
             "page_count": page_count,
             "metadata": {"source_type": "pdf", "file_path": file_path, "ocr_processed": False},
         }
@@ -292,37 +302,110 @@ async def extract_text_from_pdf_async(file_path: str) -> dict:
             image_paths.append(img_path)
         doc.close()
 
-        # Step 3: Run PaddleOCR in parallel with ProcessPoolExecutor
-        cpu_count = os.cpu_count() or 4
-        # Cap at 3 workers to keep execution on fast Performance cores and avoid E-core bottlenecks
-        max_workers = min(cpu_count, page_count, 3)
-        logger.info(f"Running parallel PaddleOCR OCR with {max_workers} worker processes...")
+        # Step 3: Use local parallel PaddleOCR if installed, else Gemini Vision OCR
+        if _has_paddleocr():
+            cpu_count = os.cpu_count() or 4
+            # Cap at 3 workers to keep execution on fast Performance cores and avoid E-core bottlenecks
+            max_workers = min(cpu_count, page_count, 3)
+            logger.info(f"Running parallel PaddleOCR OCR with {max_workers} worker processes...")
 
-        loop = asyncio.get_event_loop()
-        with ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                loop.run_in_executor(executor, _ocr_single_page, img_path)
-                for img_path in image_paths
-            ]
-            ocr_pages_text = await asyncio.gather(*futures)
+            loop = asyncio.get_event_loop()
+            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+                futures = [
+                    loop.run_in_executor(executor, _ocr_single_page, img_path)
+                    for img_path in image_paths
+                ]
+                ocr_pages_text = await asyncio.gather(*futures)
+            ocr_method = "paddleocr_parallel_optimized"
+        else:
+            logger.info("PaddleOCR not installed; running concurrent Gemini Vision OCR...")
+            sem = asyncio.Semaphore(3)
+
+            async def _bounded_gemini(path: str) -> str:
+                async with sem:
+                    return await _ocr_page_with_gemini(path)
+
+            ocr_pages_text = await asyncio.gather(*[_bounded_gemini(p) for p in image_paths])
+            ocr_method = "gemini_vision_ocr"
 
         paddle_text = "\n\n".join(ocr_pages_text)
-        logger.info(f"Finished parallel local OCR: {len(paddle_text)} characters extracted.")
+        ocr_pages_data = [
+            {"page_number": idx + 1, "text": p_txt.strip()}
+            for idx, p_txt in enumerate(ocr_pages_text)
+            if p_txt and p_txt.strip()
+        ]
+        logger.info(f"Finished OCR ({ocr_method}): {len(paddle_text)} characters extracted.")
         return {
             "text": paddle_text,
+            "pages": ocr_pages_data,
             "page_count": page_count,
             "metadata": {
                 "source_type": "pdf",
                 "file_path": file_path,
                 "ocr_processed": True,
-                "ocr_method": "paddleocr_parallel_optimized",
+                "ocr_method": ocr_method,
             },
         }
 
 
 async def extract_text_from_image_async(file_path: str) -> dict:
-    """Extract text from a single image using local optimized PaddleOCR."""
-    return extract_text_from_image(file_path)
+    """Extract text from a single image (PaddleOCR locally, Gemini Vision on lightweight cloud)."""
+    if _has_paddleocr():
+        return extract_text_from_image(file_path)
+
+    logger.info(f"PaddleOCR not installed; using Gemini Vision OCR for image: {file_path}")
+    text = await _ocr_page_with_gemini(file_path)
+    return {
+        "text": text,
+        "page_count": 1,
+        "metadata": {
+            "source_type": "image",
+            "file_path": file_path,
+            "ocr_method": "gemini_vision_ocr",
+        },
+    }
+
+
+# ── DOCX Processing (python-docx) ────────────────────────────────────────────
+
+
+def extract_text_from_docx(file_path: str) -> dict:
+    """Extract text from a Word (.docx) document including paragraphs and tables."""
+    from docx import Document as DocxDocument
+
+    logger.info(f"Processing DOCX: {file_path}")
+    doc = DocxDocument(file_path)
+    blocks: list[str] = []
+
+    for para in doc.paragraphs:
+        txt = para.text.strip()
+        if txt:
+            blocks.append(txt)
+
+    for table in doc.tables:
+        for row in table.rows:
+            row_cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+            if row_cells:
+                blocks.append(" | ".join(row_cells))
+
+    full_text = "\n\n".join(blocks)
+    # Approximate page count (~2500 chars per page) for UI metadata
+    est_pages = max(1, (len(full_text) + 2499) // 2500) if full_text else 0
+    return {
+        "text": full_text,
+        "page_count": est_pages,
+        "metadata": {
+            "source_type": "docx",
+            "file_path": file_path,
+            "paragraphs": len(doc.paragraphs),
+            "tables": len(doc.tables),
+        },
+    }
+
+
+async def extract_text_from_docx_async(file_path: str) -> dict:
+    """Async wrapper for DOCX text extraction."""
+    return await asyncio.to_thread(extract_text_from_docx, file_path)
 
 
 # ── URL Processing ───────────────────────────────────────────────────────────
@@ -415,3 +498,43 @@ def chunk_text(text: str, chunk_size: int = None, chunk_overlap: int = None) -> 
     chunks = splitter.split_text(text)
     logger.info(f"Split text into {len(chunks)} chunks (size={chunk_size}, overlap={chunk_overlap})")
     return chunks
+
+
+def chunk_pages(
+    pages: list[dict],
+    chunk_size: int = None,
+    chunk_overlap: int = None,
+) -> tuple[list[str], list[int | None]]:
+    """Split page-level text into chunks while preserving each chunk's page number."""
+    if not pages:
+        return [], []
+
+    chunk_size = chunk_size or settings.CHUNK_SIZE
+    chunk_overlap = chunk_overlap or settings.CHUNK_OVERLAP
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        length_function=len,
+        separators=["\n\n", "\n", ". ", " ", ""],
+    )
+
+    all_chunks: list[str] = []
+    page_numbers: list[int | None] = []
+
+    for page in pages:
+        p_text = (page.get("text") or "").strip()
+        if not p_text:
+            continue
+        p_num = page.get("page_number")
+        p_chunks = splitter.split_text(p_text)
+        for ch in p_chunks:
+            if ch.strip():
+                all_chunks.append(ch)
+                page_numbers.append(p_num)
+
+    logger.info(
+        f"Split {len(pages)} pages into {len(all_chunks)} chunks with page tracking "
+        f"(size={chunk_size}, overlap={chunk_overlap})"
+    )
+    return all_chunks, page_numbers
