@@ -136,13 +136,19 @@ def _get_gemini_sdk_client():
     return _gemini_sdk_client
 
 
+DEPRECATED_GROQ_MODELS = {"llama-3.3-70b-versatile", "llama3-70b-8192", "llama3-8b-8192"}
+
+
 def _get_openai_compat_config(provider: str) -> tuple[str, str, str]:
     """Return (base_url, api_key, model) for OpenAI or Groq."""
     if provider == "groq":
+        model = (settings.GROQ_MODEL or "openai/gpt-oss-120b").strip()
+        if model in DEPRECATED_GROQ_MODELS:
+            model = "openai/gpt-oss-120b"
         return (
             settings.GROQ_BASE_URL.rstrip("/"),
             _clean_key(settings.GROQ_API_KEY),
-            settings.GROQ_MODEL,
+            model,
         )
     if provider == "openai":
         return (
@@ -366,6 +372,7 @@ async def _call_openai_compat_json(
             {"role": "user", "content": effective_prompt},
         ],
         "temperature": temperature,
+        "max_tokens": 4096,
         "response_format": {"type": "json_object"},
     }
     headers = {
