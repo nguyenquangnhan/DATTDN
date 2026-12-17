@@ -1,474 +1,278 @@
-# 📚 DocuGraph RAG — Nền Tảng Trích Xuất & Hỏi Đáp Tài Liệu Thông Minh
+# 📚 DocuGraph RAG — Nền Tảng Quét Văn Bản, Hỏi Đáp Hybrid GraphRAG & Học Tập Cộng Tác Đa Nền Tảng
 
-> **DocuGraph RAG** là hệ thống hỏi đáp tài liệu thông minh kết hợp **GraphRAG** (Retrieval-Augmented Generation trên đồ thị tri thức), **OCR đa mô hình**, và **Google Gemini AI** — được xây dựng theo kiến trúc full-stack hiện đại.
+> **DocuGraph RAG (DocuGraph AI)** là hệ thống quản lý tri thức và hỗ trợ học tập thông minh trên **Web & Mobile**, kết hợp **mô hình Vietnamese Embedding tự fine-tune**, **Hybrid GraphRAG (Vector + Full-Text RRF + Đồ thị tri thức Neo4j)**, **OCR đa mô hình** và **Multi-LLM Auto-Fallback (Gemini / Groq / OpenAI)**.
+>
+> *Đồ án Chuyên ngành 2 — Khoa Khoa học Máy tính, Trường Đại học CNTT & Truyền thông Việt – Hàn (VKU).*
 
 ---
 
-## 🌟 Tổng Quan Dự Án
+## 🌟 Tổng Quan Công Nghệ & Công Cụ Sử Dụng
 
-| Thành phần | Công nghệ |
-|---|---|
-| **Frontend** | Next.js 15, React 19, TailwindCSS 3 |
-| **Backend** | Python 3.12+, FastAPI, Uvicorn |
-| **AI / LLM** | Google Gemini 2.5 Flash (`gemini-2.5-flash`) |
-| **Embedding** | **Fine-tuned Vietnamese Bi-Encoder** (`bkai-foundation-models/vietnamese-bi-encoder`, dim=768, chạy local qua PyTorch/Transformers; tùy chọn fallback `gemini-embedding-001`) |
-| **Vector DB / Graph DB** | Neo4j 5.12 (vector index + Knowledge Graph) |
-| **Relational DB** | PostgreSQL 16 (async via SQLAlchemy + asyncpg) |
-| **OCR** | PaddleOCR v2.8 (PP-OCRv4/v5 mobile, hỗ trợ tiếng Việt) |
-| **Container** | Docker + Docker Compose |
+| Hạng mục | Công nghệ / Công cụ | Vai trò |
+|---|---|---|
+| **Web Frontend** | Next.js `15.5.31`, React `19.3.1`, Tailwind CSS `3.4`, Lucide Icons, `react-force-graph-2d` | Giao diện Responsive, Dark/Light Mode đồng bộ, Đồ thị tri thức 2D tương tác |
+| **Mobile App** | React Native, Expo SDK `58`, `expo-secure-store`, `expo-image-manipulator`, `react-native-webview` | Ứng dụng đa nền tảng **Android & iOS**, chụp ảnh OCR (tự resize & đổi `.HEIC → .jpg`), đồng bộ thời gian thực |
+| **Backend API** | Python `3.12+`, FastAPI, Uvicorn, SQLAlchemy (async), `asyncpg`, `httpx` | API REST + SSE Streaming bất đồng bộ, kiến trúc Decoupled Client-Server |
+| **AI Embedding (Tự huấn luyện)** | **Fine-tuned Vietnamese Bi-Encoder** (`nhanne/docugraph-vietnamese-embedding`, gốc `bkai-foundation-models/vietnamese-bi-encoder`, 768 chiều) qua PyTorch & Transformers | Tạo vector ngữ nghĩa tiếng Việt chạy local (tùy chọn chuyển `EMBEDDING_PROVIDER=gemini` 768 chiều trên Cloud nhẹ) |
+| **AI LLM (Multi-LLM Fallback)** | **Google Gemini** (`gemini-2.5-flash`) · **Groq** (`llama-3.3-70b-versatile`) · **OpenAI** (`gpt-4o-mini`) | Hỏi đáp RAG, trích xuất Đồ thị tri thức, Tóm tắt đa tầng, Sinh trắc nghiệm AI (tự động chuyển dự phòng khi hết quota 429) |
+| **Xử lý tài liệu & OCR** | PyMuPDF (`fitz`), `python-docx`, PaddleOCR (`PP-OCRv4/v5`), Gemini Vision OCR, BeautifulSoup4 | Đọc PDF text/scan, Word `.docx`, ảnh chụp, cào nội dung Web URL kèm đánh số trang |
+| **Cơ sở dữ liệu kép** | **PostgreSQL 16** (Neon / Docker) + **Neo4j 5** (AuraDB / Docker) | PostgreSQL lưu dữ liệu quan hệ & Cache Zero-Token (9 bảng); Neo4j lưu Đồ thị tri thức, Vector Index 768 chiều & Full-Text Index |
+| **Bảo mật & Xác thực** | PyJWT (HS256), `bcrypt`, Google OAuth2 | Xác thực Email/Mật khẩu + Google Sign-In, phân quyền chủ sở hữu & thành viên nhóm |
+| **Huấn luyện & Đánh giá AI** | Google Colab (GPU T4), `MultipleNegativesRankingLoss`, RAGAS Framework | Fine-tune trên ~20.000 mẫu (`UIT-ViQuAD 2.0` + dữ liệu dự án) & đánh giá Retrieval/RAG |
+| **Triển khai & DevOps** | Docker Compose, Render, Vercel, Neon, Neo4j AuraDB, Hugging Face Hub, Expo EAS Build | Chạy local bằng Docker hoặc deploy Cloud 24/7 miễn phí trên mọi mạng |
 
 ---
 
 ## 🏗️ Kiến Trúc Hệ Thống
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         FRONTEND (Next.js)                      │
-│  AuthModal │ ChatInterface │ DocumentUpload │ KnowledgeGraph     │
-│  DocumentList │ SourceViewer │ LoadingSpinner                    │
-└─────────────────────┬───────────────────────────────────────────┘
-                      │ REST API / SSE Streaming
-                      ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                     BACKEND (FastAPI)                           │
-│                                                                 │
-│  Routers: /auth  /notebooks  /sources  /chat  /graph           │
-│                                                                 │
-│  Services:                                                      │
-│  ┌───────────────┐  ┌──────────────────┐  ┌─────────────────┐  │
-│  │ auth_service  │  │ document_processor│  │  rag_service    │  │
-│  │ (JWT + OAuth2)│  │ (PDF/OCR/URL)    │  │ (Search + LLM)  │  │
-│  └───────────────┘  └──────────────────┘  └─────────────────┘  │
-│  ┌───────────────────────┐  ┌────────────────────────────────┐  │
-│  │   embedding_service   │  │       neo4j_service            │  │
-│  │ (Gemini Embeddings)   │  │  (Graph + Vector Store)        │  │
-│  └───────────────────────┘  └────────────────────────────────┘  │
-└──────────┬─────────────────────────────┬───────────────────────┘
-           ▼                             ▼
-  ┌─────────────────┐         ┌──────────────────────┐
-  │  PostgreSQL 16  │         │      Neo4j 5.12       │
-  │  (Users,        │         │  (Chunks + Embeddings │
-  │  Notebooks,     │         │   + Knowledge Graph)  │
-  │  Sources,       │         │  Vector Index: cosine │
-  │  ChatMessages)  │         │  dim = 768            │
-  └─────────────────┘         └──────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────┐
+│                        CLIENT (ĐA NỀN TẢNG)                              │
+│  Web App (Next.js 15 · Vercel)    │   Mobile App (Expo · Android & iOS)  │
+│  Dark/Light Mode · Responsive     │   Camera OCR · Offline Canvas Graph  │
+└─────────────────────────────┬────────────────────────────────────────────┘
+                              │ HTTPS REST API / SSE Streaming (JWT)
+                              ▼
+┌──────────────────────────────────────────────────────────────────────────┐
+│                     BACKEND API (FastAPI · Render / Local)               │
+│  Routers: /api/auth  /api/notebooks  /sources  /chat  /graph             │
+│           /study (Summary & Quiz)    /groups   /battle (Quiz Battle)     │
+│                                                                          │
+│  ┌──────────────────────┐ ┌─────────────────────┐ ┌───────────────────┐ │
+│  │ document_processor   │ │ embedding_service   │ │ llm_service       │ │
+│  │ PDF/DOCX/URL/OCR     │ │ Fine-tuned Local    │ │ Multi-LLM Auto    │ │
+│  │ (Paddle / Gemini Vis)│ │ or Gemini (768-dim) │ │ Gemini→Groq→OpenAI│ │
+│  └──────────────────────┘ └─────────────────────┘ └───────────────────┘ │
+│  ┌──────────────────────┐ ┌─────────────────────┐ ┌───────────────────┐ │
+│  │ rag_service          │ │ study_service       │ │ neo4j_service     │ │
+│  │ Hybrid RRF (70/30)   │ │ Summary/Quiz Cache  │ │ KG + Vector + FT  │ │
+│  └──────────────────────┘ └─────────────────────┘ └───────────────────┘ │
+└──────────────────┬───────────────────────────────────┬───────────────────┘
+                   ▼                                   ▼
+   ┌───────────────────────────────┐   ┌─────────────────────────────────┐
+   │   PostgreSQL 16 (Neon Cloud)  │   │     Neo4j 5 (AuraDB Cloud)      │
+   │  users, notebooks, sources,   │   │  :Notebook, :Source, :Chunk     │
+   │  chat_messages, summaries,    │   │  chunk_vector_index (768-dim)   │
+   │  quizzes, study_groups,       │   │  chunk_fulltext_index (Lucene)  │
+   │  members, group_notebooks     │   │  Knowledge Graph Entities/Rels  │
+   └───────────────────────────────┘   └─────────────────────────────────┘
 ```
 
 ---
 
-## ⚙️ Công Nghệ & Ngôn Ngữ Kỹ Thuật Chi Tiết
+## ☁️ Hạ Tầng Triển Khai (Deploy Ở Đâu?)
 
-### 🐍 Backend — Python 3.12+
+Dự án được thiết kế để chạy mượt ở **cả 2 chế độ**: **Cloud 24/7 (0đ, mọi mạng Wi-Fi/4G/5G)** và **Local Full AI (Docker + Model tự train 540MB)**.
 
-#### Framework & API
-| Thư viện | Phiên bản | Vai trò |
+| Thành phần | Nền tảng Deploy | Ghi chú cấu hình |
 |---|---|---|
-| **FastAPI** | >= 0.115 | Web framework async, tự động sinh OpenAPI docs |
-| **Uvicorn** | >= 0.30 | ASGI server chạy FastAPI |
-| **python-multipart** | >= 0.0.9 | Xử lý file upload (`multipart/form-data`) |
-
-#### AI / RAG Pipeline
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **LangChain** | >= 0.3 | Orchestration framework cho RAG |
-| **langchain-google-genai** | >= 2.0 | Kết nối Google Gemini (Chat + Embedding) |
-| **langchain-community** | >= 0.3 | Các community integrations |
-| **langchain-text-splitters** | >= 0.3 | `RecursiveCharacterTextSplitter` chia nhỏ văn bản |
-| **google-genai** | (transitive) | Google GenAI SDK cho structured output (KG extraction) |
-
-**Model sử dụng:**
-- 🤖 **LLM:** `gemini-2.5-flash` — trả lời câu hỏi, trích xuất knowledge graph (structured JSON)
-- 🔢 **Embedding (Mặc định — Local Fine-tuned):** `model/vietnamese-embedding-finetuned` (fine-tune từ `bkai-foundation-models/vietnamese-bi-encoder`, 768 chiều, Mean Pooling + L2 Norm) — tạo vector ngữ nghĩa tiếng Việt chạy trực tiếp trên CPU
-- ☁️ **Embedding (Tùy chọn API):** `models/gemini-embedding-001` (bật bằng `EMBEDDING_PROVIDER=gemini`)
-
-#### Cơ Sở Dữ Liệu
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **SQLAlchemy[asyncio]** | >= 2.0 | ORM async cho PostgreSQL |
-| **asyncpg** | >= 0.30 | Async PostgreSQL driver |
-| **neo4j** | >= 5.12.0 | Neo4j Python driver (Bolt protocol) |
-
-#### Xử Lý Tài Liệu
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **PyMuPDF (fitz)** | >= 1.24 | Đọc & render PDF sang ảnh |
-| **PaddleOCR** | >= 2.8 | OCR đa ngôn ngữ (PP-OCRv4/v5 mobile) |
-| **PaddlePaddle** | >= 2.6 | Deep learning framework của PaddleOCR |
-| **Pillow** | >= 10.0 | Xử lý ảnh (Image open/resize) |
-
-**Pipeline OCR:**
-1. **PDF có text:** Dùng PyMuPDF `page.get_text()` trực tiếp (nhanh, không cần OCR)
-2. **PDF scan (ảnh):** Render từng trang → 75 DPI PNG → PaddleOCR song song (`ProcessPoolExecutor`, tối đa 3 workers)
-3. **Image file:** PaddleOCR trực tiếp
-4. **Gemini Vision:** Fallback OCR cho ảnh phức tạp (async)
-
-#### Web Scraping
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **httpx** | >= 0.27 | Async HTTP client (scraping URL, gọi Google API) |
-| **BeautifulSoup4** | >= 4.12 | Parse HTML, extract nội dung trang web |
-
-#### Xác Thực & Bảo Mật
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **PyJWT** | >= 2.8.0 | Tạo & xác thực JWT token (HS256) |
-| **passlib[bcrypt]** | >= 1.7.4 | Password hashing |
-| **bcrypt** | >= 4.0.0 | bcrypt implementation |
-| **email-validator** | >= 2.0.0 | Validate email format |
-
-**Auth flow:**
-- **Email/Password:** bcrypt hash → JWT access token (7 ngày hết hạn)
-- **Google OAuth2:** Verify Google ID Token qua `oauth2.googleapis.com/tokeninfo` → JWT
-
-#### Tiện Ích
-| Thư viện | Phiên bản | Vai trò |
-|---|---|---|
-| **pydantic-settings** | >= 2.0 | Đọc config từ `.env` file |
-| **python-dotenv** | >= 1.0 | Load `.env` variables |
-| **aiofiles** | >= 24.0 | Async file I/O |
-| **Pydantic** | (transitive) | Data validation, Schema models |
-
-#### Dev / Test
-| Thư viện | Vai trò |
-|---|---|
-| **pytest** >= 8.0 | Unit/integration testing |
-| **pytest-asyncio** >= 0.24 | Async test support |
-| **uv** | Fast Python package manager (thay pip) |
+| **Web Frontend** | **Vercel** (`Root Directory: frontend`) | Tự động CI/CD từ nhánh `main` GitHub, HTTPS sẵn, biến môi trường `NEXT_PUBLIC_API_URL` trỏ về Backend Render |
+| **Backend API** | **Render.com** (Blueprint [render.yaml](render.yaml), Region Singapore) | Dùng [requirements.render.txt](backend/requirements.render.txt) siêu nhẹ (~160MB RAM) phù hợp gói Free 512MB RAM (`EMBEDDING_PROVIDER=gemini`, Gemini Vision OCR). Dùng `cron-job.org` ping `/api/health` mỗi 10 phút để giữ thức 24/7 |
+| **PostgreSQL** | **Neon.tech** (Serverless Postgres, SSL) | Lưu trữ 9 bảng dữ liệu quan hệ & Cache Zero-Token; [database.py](backend/app/database.py) tự chuẩn hóa `postgresql+asyncpg://` + SSL |
+| **Neo4j Graph & Vector DB** | **Neo4j AuraDB Free** | Lưu trữ Knowledge Graph, `chunk_vector_index` (768 chiều, cosine) và `chunk_fulltext_index` |
+| **Fine-tuned Model Hub** | **Hugging Face Model Hub** | Trọng số model tự huấn luyện lưu công khai tại [`nhanne/docugraph-vietnamese-embedding`](https://huggingface.co/nhanne/docugraph-vietnamese-embedding) |
+| **Mobile App** | **Expo Go** (iOS/Android) & **Expo EAS Build** (`.apk` Android) | Cấu hình sẵn [mobile/eas.json](mobile/eas.json) để đóng gói file `.apk` cài độc lập trên mọi máy Android |
+| **VPS Full Model (Tùy chọn)** | **Docker** ([backend/Dockerfile](backend/Dockerfile)) | Dành cho máy chủ $\ge 4\text{GB}$ RAM để chạy trực tiếp 100% model tự train local + PaddleOCR |
 
 ---
 
-### ⚛️ Frontend — JavaScript / Next.js
+## 🚀 Các Tính Năng Chính
 
-#### Core Framework
-| Package | Phiên bản | Vai trò |
-|---|---|---|
-| **Next.js** | 15.5.0 | React full-stack framework (App Router) |
-| **React** | 19.0.0 | UI library |
-| **react-dom** | 19.0.0 | React DOM renderer |
-
-#### UI & Styling
-| Package | Phiên bản | Vai trò |
-|---|---|---|
-| **TailwindCSS** | 3.4.15 | Utility-first CSS framework |
-| **PostCSS** | >= 8.4 | CSS preprocessor (autoprefixer) |
-| **autoprefixer** | >= 10.4 | Tự động thêm vendor prefix CSS |
-| **clsx** | >= 2.1 | Conditional class names |
-| **tailwind-merge** | >= 2.5 | Merge Tailwind classes không bị conflict |
-| **class-variance-authority** | >= 0.7 | Component variant management |
-| **lucide-react** | >= 0.454 | Icon library (SVG icons) |
-| **Google Fonts (Inter)** | — | Typography — hỗ trợ `latin` + `vietnamese` |
-
-#### Tính Năng Đặc Biệt
-| Package | Phiên bản | Vai trò |
-|---|---|---|
-| **react-force-graph-2d** | >= 1.29 | Render Knowledge Graph 2D interactively (Canvas) |
-| **uuid** | >= 11.1 | Generate UUID cho client-side state |
-
-#### Dev Tools
-| Package | Phiên bản | Vai trò |
-|---|---|---|
-| **TypeScript** | 5.7.2 | Type checking (devDependency) |
-| **ESLint** | 9.16 | Linting JavaScript/JSX |
-| **eslint-config-next** | 15.5.0 | Next.js ESLint config |
+1. **Nạp & Quét Tài Liệu Đa Định Dạng:** Hỗ trợ PDF (text & PDF scan OCR), Word (`.docx`), ảnh chụp (`.png`, `.jpg`, `.heic` trên iPhone) và đường dẫn Web URL; tự động lưu vết **số trang** cho từng đoạn văn.
+2. **Hỏi Đáp Hybrid GraphRAG + Trích Dẫn Trang:** Kết hợp **70% Vector Search + 30% Full-Text Search** theo thuật toán **RRF (Reciprocal Rank Fusion)** cùng ngữ cảnh Đồ thị tri thức Neo4j; phản hồi Streaming kèm thẻ trích dẫn `[Tên file - Trang X]`.
+3. **Đồ Thị Tri Thức Tương Tác (Knowledge Graph):** Tự động trích xuất Thực thể & Quan hệ, trực quan hóa 2D tương tác trên cả Web (`react-force-graph-2d`) và Mobile (`WebView` Canvas).
+4. **Trợ Lý Học Tập AI (Zero-Token Cache):**
+   - **Tóm tắt đa tầng:** `TL;DR`, ý chính kèm số trang, bảng thuật ngữ quan trọng và mẹo ôn tập.
+   - **Sinh câu hỏi trắc nghiệm AI:** Tạo 3–10 câu hỏi trắc nghiệm kèm giải thích chi tiết & số trang; lưu cache trong PostgreSQL để mở lại **0 tốn token**.
+5. **Nhóm Học Tập (Study Groups — Zero-Token Sharing):** Tạo nhóm sinh mã mời **6 ký tự**, chia sẻ Sổ tay cho thành viên cùng xem Tóm tắt / làm Quiz / Chat AI / xem Đồ thị mà không cần xử lý lại tài liệu.
+6. **Đấu Trí Trắc Nghiệm Trực Tuyến (Multiplayer Quiz Battle):** Tạo phòng bằng **mã PIN 6 số** từ bộ Quiz của Notebook, đồng bộ thời gian theo **đồng hồ máy chủ (Server Clock)** (`waiting → countdown 3s → question 15s → reveal 5s → finished`), tính điểm tốc độ `100 + int(seconds_left * 10)` và vinh danh **Top 3 Podium**.
+7. **Multi-LLM Auto-Fallback:** Tự động chuyển đổi dự phòng giữa **Gemini → Groq → OpenAI** khi gặp lỗi giới hạn lượt gọi (HTTP 429) hoặc sự cố mạng.
 
 ---
 
-### 🗄️ Cơ Sở Dữ Liệu
+## 📈 Kết Quả Fine-Tune Mô Hình Vietnamese Embedding
 
-#### PostgreSQL 16
-Quản lý dữ liệu quan hệ qua SQLAlchemy async ORM:
+Huấn luyện từ `bkai-foundation-models/vietnamese-bi-encoder` (768 chiều) bằng `MultipleNegativesRankingLoss` trên ~20.000 mẫu (`UIT-ViQuAD 2.0` + dữ liệu PDF dự án, `epochs=3`, `batch_size=32`, `lr=2e-5`, `fp16=True`):
 
-| Bảng | Mô tả |
-|---|---|
-| `users` | Tài khoản người dùng (local + Google OAuth) |
-| `notebooks` | Notebook chứa tài liệu và lịch sử chat |
-| `sources` | Tài liệu nguồn (PDF, ảnh, URL) với trạng thái xử lý |
-| `chat_messages` | Lịch sử hội thoại RAG |
-
-#### Neo4j 5.12
-Lưu trữ đồ thị tri thức (Knowledge Graph) và vector embeddings:
-
-| Node | Mô tả |
-|---|---|
-| `:Notebook` | Node đại diện notebook |
-| `:Source` | Node đại diện tài liệu nguồn |
-| `:Chunk` | Đoạn văn bản (có vector embedding 768-dim) |
-| `:Person/:Organization/:Concept/...` | Entity được Gemini trích xuất |
-
-| Relationship | Mô tả |
-|---|---|
-| `(Source)-[:BELONGS_TO]->(Notebook)` | Tài liệu thuộc notebook |
-| `(Chunk)-[:PART_OF]->(Source)` | Đoạn văn thuộc tài liệu |
-| `(Entity)-[:MENTIONED_IN]->(Chunk)` | Entity xuất hiện trong đoạn văn |
-| `(Entity)-[DYNAMIC_REL]->(Entity)` | Quan hệ giữa các entity |
-
-**Vector Index:** `chunk_vector_index` — cosine similarity, 768 dimensions (HNSW)
-
----
-
-### 🐳 Hạ Tầng & Triển Khai
-
-| Công nghệ | Vai trò |
-|---|---|
-| **Docker Compose** | Orchestrate PostgreSQL + Neo4j containers |
-| **PostgreSQL 16-alpine** | Relational DB (port 5432) |
-| **Neo4j 5.12.0 + APOC** | Graph DB (HTTP: 7474, Bolt: 7687) |
-
----
-
-## 📁 Cấu Trúc Thư Mục
-
-```
-THUCTAP/
-├── backend/                       # Python FastAPI Backend
-│   ├── app/
-│   │   ├── main.py               # Entry point FastAPI app
-│   │   ├── config.py             # Pydantic Settings từ .env
-│   │   ├── database.py           # SQLAlchemy async engine + session
-│   │   ├── models/
-│   │   │   ├── user.py           # User SQLAlchemy model
-│   │   │   └── notebook.py       # Notebook, Source, ChatMessage models
-│   │   ├── schemas/              # Pydantic request/response schemas
-│   │   ├── routers/
-│   │   │   ├── auth.py           # POST /auth/register, /auth/login, /auth/google
-│   │   │   ├── notebooks.py      # CRUD notebooks
-│   │   │   ├── sources.py        # Upload PDF/image/URL, serve file
-│   │   │   ├── chat.py           # POST /chat (RAG stream)
-│   │   │   └── graph.py          # GET /graph (Knowledge Graph data)
-│   │   └── services/
-│   │       ├── auth_service.py        # JWT + bcrypt + Google OAuth2
-│   │       ├── document_processor.py  # PDF/OCR/URL text extraction
-│   │       ├── embedding_service.py   # Gemini Embeddings + store to Neo4j
-│   │       ├── neo4j_service.py       # Neo4j CRUD + KG extraction via Gemini
-│   │       ├── notebook_service.py    # Business logic notebooks/sources
-│   │       └── rag_service.py         # Vector search + Gemini chat (RAG)
-│   ├── RAGS/                     # Đánh giá RAGAS
-│   │   ├── 25-trang.pdf          # Tài liệu test
-│   │   └── *.xlsx                # Kết quả đánh giá
-│   ├── evaluate_ragas.py         # Script đánh giá RAG với RAGAS framework
-│   ├── generate_evaluation_excel.py  # Export kết quả ra Excel
-│   ├── pyproject.toml            # Khai báo dependencies (uv)
-│   └── docker-compose.yml        # PostgreSQL + Neo4j containers
-│
-├── training/                      # Quy trình Fine-tune Embedding Model
-│   ├── generate_dataset.py       # Sinh bộ dữ liệu (query, positive) từ PDF dự án
-│   ├── train_embedding_colab.ipynb # Notebook fine-tune & vẽ biểu đồ trên Colab GPU T4
-│   └── README.md                 # Hướng dẫn tạo data & huấn luyện
-│
-├── model/                         # Trọng số model sau fine-tune (ignored by Git)
-│   └── vietnamese-embedding-finetuned/
-│
-└── frontend/                      # Next.js Frontend
-    ├── app/
-    │   ├── layout.jsx            # Root layout (Inter font, AuthProvider)
-    │   ├── page.jsx              # Main page (SPA-style routing)
-    │   └── globals.css           # Global CSS + Tailwind base
-    ├── components/
-    │   ├── AuthModal.jsx         # Login/Register modal (email + Google)
-    │   ├── ChatInterface.jsx     # Chat với AI, hiển thị streaming
-    │   ├── DocumentList.jsx      # Danh sách tài liệu trong notebook
-    │   ├── DocumentUpload.jsx    # Upload PDF/image/URL
-    │   ├── KnowledgeGraph.jsx    # Visualize Knowledge Graph 2D
-    │   ├── LoadingSpinner.jsx    # Loading indicator
-    │   └── SourceViewer.jsx      # Xem nội dung / preview tài liệu
-    ├── context/
-    │   └── AuthContext.jsx       # React Context quản lý auth state
-    ├── lib/                      # Utility functions
-    ├── next.config.js            # Next.js configuration
-    ├── tailwind.config.js        # Tailwind theme config
-    └── package.json
-```
-
----
-
-## 🚀 Tính Năng Chính
-
-### 1. 📄 Xử Lý Tài Liệu Đa Dạng
-- **PDF có text:** Trích xuất trực tiếp bằng PyMuPDF (tức thì)
-- **PDF scan:** OCR song song bằng PaddleOCR PP-OCRv4 mobile (75 DPI, tối đa 3 workers)
-- **Ảnh (PNG, JPG, WEBP...):** PaddleOCR với language detection (`vi` mặc định)
-- **URL:** Scraping với httpx + BeautifulSoup, tự động loại bỏ nav/footer/script
-
-### 2. 🧠 GraphRAG Pipeline
-```
-Tài liệu → Text Chunks (1000 chars, overlap 200)
-         → Gemini Embedding (768-dim vectors)
-         → Neo4j vector store
-         → Gemini Entity/Relation Extraction (structured JSON)
-         → Neo4j Knowledge Graph
-
-Khi hỏi:
-Query → Embed query → Vector search Neo4j (cosine, top-5)
-      → Graph traversal (entities linked to top chunks)
-      → Build context (chunks + KG relationships)
-      → Gemini 2.5 Flash → Streaming SSE response
-```
-
-### 3. 🔐 Xác Thực Đa Phương Thức
-- **Email/Password:** bcrypt hash → JWT (HS256, 7 ngày)
-- **Google OAuth2:** Verify ID Token → auto-create/link account → JWT
-
-### 4. 📊 Trực Quan Hóa Knowledge Graph
-- Component `KnowledgeGraph.jsx` dùng `react-force-graph-2d`
-- Render 2D interactive graph với nodes (entities) và edges (relationships)
-- Data từ API `/api/notebooks/{id}/graph`
-
-### 5. 📈 Fine-tune Embedding Model & Đánh Giá RAGAS
-- **Fine-tune Embedding tiếng Việt:** Fine-tune `bkai-foundation-models/vietnamese-bi-encoder` (768 chiều) bằng `MultipleNegativesRankingLoss` trên ~20.000 cặp hỏi-đáp tiếng Việt (`UIT-ViQuAD2.0` + dữ liệu sinh từ PDF dự án).
-
-| Metric (Test set) | Baseline (Gốc) | Fine-tuned | Cải thiện |
-|---|---|---|---|
+| Metric (Tập Test) | Baseline (Gốc) | Fine-tuned | Cải thiện |
+|---|---:|---:|---:|
 | **Accuracy@1** | 72.46% | **80.19%** | **+7.73%** |
 | **Accuracy@3** | 84.28% | **91.96%** | **+7.68%** |
 | **Recall@5** | 88.74% | **94.45%** | **+5.71%** |
 | **MRR@10** | 0.7923 | **0.8646** | **+0.0723** |
 | **NDCG@10** | 0.8244 | **0.8904** | **+0.0660** |
 
-- **Đánh giá RAGAS:** Script `evaluate_ragas.py` đánh giá chất lượng RAG pipeline (Faithfulness, Answer Relevancy, Context Precision/Recall) và xuất báo cáo Excel (`Bao_Cao_Danh_Gia_RAGAS_25_Trang.xlsx`).
+---
+
+## 🗄️ Cơ Sở Dữ Liệu
+
+### PostgreSQL 16 (9 bảng)
+- `users` · `notebooks` · `sources` · `chat_messages`
+- `notebook_summaries` · `notebook_quizzes` *(Cache Zero-Token)*
+- `study_groups` · `study_group_members` · `study_group_notebooks`
+
+### Neo4j 5 (Graph & Hybrid Search)
+- **Nodes:** `:Notebook`, `:Source`, `:Chunk` (gắn `embedding` 768 chiều & `page_number`), các nút thực thể (`:Person`, `:Organization`, `:Concept`, ...)
+- **Indexes:** `chunk_vector_index` (VECTOR, 768-dim, cosine) & `chunk_fulltext_index` (FULLTEXT Lucene trên `Chunk.content`)
 
 ---
 
-## 🔌 API Endpoints
+## 📁 Cấu Trúc Thư Mục
 
-| Method | Endpoint | Mô tả |
-|---|---|---|
-| `POST` | `/auth/register` | Đăng ký tài khoản |
-| `POST` | `/auth/login` | Đăng nhập, nhận JWT |
-| `POST` | `/auth/google` | Đăng nhập bằng Google |
-| `GET` | `/api/notebooks` | Danh sách notebooks |
-| `POST` | `/api/notebooks` | Tạo notebook mới |
-| `DELETE` | `/api/notebooks/{id}` | Xóa notebook |
-| `POST` | `/api/notebooks/{id}/sources/upload` | Upload PDF/image |
-| `POST` | `/api/notebooks/{id}/sources/url` | Thêm URL |
-| `GET` | `/api/notebooks/{id}/sources` | Danh sách sources |
-| `DELETE` | `/api/notebooks/{id}/sources/{sid}` | Xóa source |
-| `GET` | `/api/notebooks/{id}/sources/{sid}/file` | Preview/download file |
-| `POST` | `/api/notebooks/{id}/chat` | Chat RAG (SSE stream) |
-| `GET` | `/api/notebooks/{id}/chat` | Lịch sử chat |
-| `GET` | `/api/notebooks/{id}/graph` | Knowledge Graph data |
-| `GET` | `/api/health` | Health check |
-
----
-
-## ⚡ Cài Đặt & Chạy
-
-### Yêu Cầu
-- Python >= 3.12
-- Node.js >= 18
-- Docker & Docker Compose
-- Google Gemini API Key
-
-### 1. Khởi động Database
-```bash
-docker-compose up -d
+```text
+THUCTAP/
+├── backend/                          # Python FastAPI Backend
+│   ├── app/
+│   │   ├── main.py                   # Entry point, warm-up model, CORS, routers
+│   │   ├── config.py                 # Pydantic Settings (.env)
+│   │   ├── database.py               # Async SQLAlchemy + auto Neon SSL
+│   │   ├── models/                   # user.py, notebook.py, study.py
+│   │   ├── routers/                  # auth, notebooks, sources, chat, graph, study, groups, battle
+│   │   └── services/                 # llm_service, rag_service, study_service, embedding_service,
+│   │                                 # neo4j_service, document_processor, notebook_service, auth_service
+│   ├── Dockerfile                    # Docker image full (PyTorch CPU + PaddleOCR, port 7860)
+│   ├── requirements.txt              # Dependencies đầy đủ (Local / VPS)
+│   ├── requirements.render.txt       # Dependencies siêu nhẹ cho Render Free (512MB RAM)
+│   ├── evaluate_ragas.py             # Đánh giá chất lượng RAG với RAGAS
+│   └── .env.example
+├── frontend/                         # Next.js 15 Web Application
+│   ├── app/                          # layout.jsx, page.jsx, globals.css
+│   ├── components/                   # AuthModal, ChatInterface, DocumentUpload, DocumentList,
+│   │                                 # SourceViewer, KnowledgeGraph, StudyAssistant,
+│   │                                 # StudyGroupsPanel, QuizBattlePanel
+│   ├── context/                      # AuthContext.jsx, ThemeContext.jsx (Dark/Light Mode)
+│   └── lib/                          # api.js, constants.js
+├── mobile/                           # React Native + Expo SDK 58 (Android & iOS)
+│   ├── src/screens/                  # Auth, Notebooks, Workspace, SourcesTab, ChatTab,
+│   │                                 # StudyTab, GraphTab, GroupsTab, BattleTab
+│   ├── src/components/               # ServerUrlModal.js (đổi URL Backend ngay trong app)
+│   ├── app.json & eas.json           # Cấu hình quyền Camera & build APK
+├── training/                         # Pipeline tạo dataset & notebook Fine-tune Colab T4
+├── model/                            # Trọng số model fine-tune local (gitignored)
+├── docker-compose.yml                # PostgreSQL 16 + Neo4j 5.12 local
+└── render.yaml                       # Render Blueprint deploy tự động
 ```
-PostgreSQL chạy tại `localhost:5432`, Neo4j tại `localhost:7474` (HTTP) / `7687` (Bolt).
 
-### 2. Cấu Hình Backend
+---
+
+## 📖 Hướng Dẫn Cài Đặt & Cách Sử Dụng
+
+### 1. Chạy Local Đầy Đủ (Có Model Tự Train + PaddleOCR)
+
+**Yêu cầu:** Python `>= 3.12`, Node.js `>= 18`, Docker Desktop, và ít nhất 1 API Key (`GEMINI_API_KEY`, `GROQ_API_KEY` hoặc `OPENAI_API_KEY`).
+
 ```bash
+# Bước 1: Khởi động PostgreSQL 16 & Neo4j 5.12 local
+docker-compose up -d
+
+# Bước 2: Cấu hình Backend
 cd backend
 cp .env.example .env
-# Chỉnh sửa .env: thêm GEMINI_API_KEY và các thông số cần thiết
-```
+# Mở backend/.env điền GEMINI_API_KEY (và tùy chọn GROQ_API_KEY, OPENAI_API_KEY)
 
-### 3. Chạy Backend
-```bash
-cd backend
-# Dùng uv (khuyến nghị):
-uv run uvicorn app.main:app --reload --port 8000
-
-# Hoặc pip:
+# Bước 3: Cài đặt & chạy Backend (port 8000)
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
 pip install -e .
-uvicorn app.main:app --reload --port 8000
-```
-API docs: http://localhost:8000/docs
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 
-### 4. Chạy Frontend
-```bash
-cd frontend
+# Bước 4: Chạy Web Frontend (port 3000)
+cd ../frontend
 npm install
 npm run dev
 ```
-Truy cập: http://localhost:3000
+
+- **Web App:** http://localhost:3000
+- **API Docs (Swagger):** http://localhost:8000/docs
+- **Health & Active LLM Check:** http://localhost:8000/api/health
+- **Neo4j Browser:** http://localhost:7474
 
 ---
 
-## 🔧 Biến Môi Trường
+### 2. Chạy Ứng Dụng Mobile (Android & iPhone)
 
-### Backend (`.env`)
+#### Cách A: Chạy nhanh bằng Expo Go (iPhone & Android)
+```bash
+cd mobile
+npm install
+npx expo start --lan --port 8081
+```
+1. Cài **Expo Go** trên App Store / Google Play và mở URL `exp://<IP-LAN-may-tinh>:8081`.
+2. Trên màn hình Đăng nhập, bấm biểu tượng **⚙️ (Cài đặt Server)** → nhập URL Backend (link Render `https://...onrender.com` hoặc `http://<IP-LAN>:8000`) → bấm **Kiểm tra kết nối** → **Lưu**.
+
+#### Cách B: Đóng gói file `.apk` cài độc lập cho Android (Miễn phí qua EAS)
+```bash
+npm install -g eas-cli
+eas login
+cd mobile
+eas build -p android --profile preview
+```
+Quét mã QR trả về sau khi build để tải và cài trực tiếp file `.apk` lên máy Android.
+
+---
+
+### 3. Deploy Lên Cloud Miễn Phí (24/7 Mọi Mạng)
+
+1. **PostgreSQL (Neon):** Tạo project tại https://neon.tech → lấy `DATABASE_URL`.
+2. **Neo4j (AuraDB):** Tạo instance Free tại https://console.neo4j.io → lấy `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`.
+3. **Backend (Render):** Vào https://dashboard.render.com → **New + → Blueprint** → kết nối repo GitHub này (tự đọc [render.yaml](render.yaml)) → điền 6 biến bí mật (`DATABASE_URL`, `NEO4J_URI`, `NEO4J_USERNAME`, `NEO4J_PASSWORD`, `GEMINI_API_KEY`, `GROQ_API_KEY`).
+   - *(Mẹo giữ Render thức 24/7)*: Tạo cronjob miễn phí tại https://cron-job.org ping `https://<ten-service>.onrender.com/api/health` mỗi **10 phút**.
+4. **Web Frontend (Vercel):** Vào https://vercel.com → **Import GitHub repo** → chọn `Root Directory = frontend` → thêm biến `NEXT_PUBLIC_API_URL = https://<ten-service>.onrender.com` → bấm **Deploy**.
+
+---
+
+### 4. Hướng Dẫn Sử Dụng Nhanh Cho Người Dùng
+
+1. **Đăng ký / Đăng nhập:** Tạo tài khoản bằng Email & Mật khẩu (hoặc Google OAuth2); chuyển đổi chế độ **Sáng / Tối** ngay trên thanh tiêu đề.
+2. **Tạo Sổ tay & Nạp tài liệu:** Bấm **Tạo Notebook** → tải lên PDF, `.docx`, ảnh chụp (trên điện thoại bấm **Chụp ảnh OCR**), hoặc dán URL bài viết → chờ trạng thái chuyển sang **Sẵn sàng**.
+3. **Hỏi đáp Hybrid GraphRAG:** Nhập câu hỏi vào khung **Chat AI** → nhận câu trả lời Streaming kèm thẻ trích dẫn `[Tên file · Trang X]`.
+4. **Ôn tập thông minh:** Chuyển sang tab **Tóm tắt & Quiz** để tạo bản Tóm tắt đa tầng và sinh bộ trắc nghiệm 3–10 câu luyện tập tức thì.
+5. **Khám phá Đồ thị tri thức:** Mở tab **Đồ thị** để quan sát và tương tác với mạng lưới thực thể & mối quan hệ của toàn bộ tài liệu.
+6. **Học nhóm & Đấu trí:**
+   - Vào **Nhóm học tập** → tạo nhóm lấy mã mời 6 ký tự → chia sẻ Sổ tay cho bạn bè cùng học (Zero-Token).
+   - Vào **Đấu trí Quiz** → tạo phòng lấy mã PIN 6 số → bạn bè nhập PIN tham gia đua tốc độ trả lời và xem bảng xếp hạng **Top 3 Podium**.
+
+---
+
+## 🔌 Danh Sách API Chính
+
+| Nhóm | Method & Endpoint | Mô tả |
+|---|---|---|
+| **Auth** | `POST /api/auth/register`, `/api/auth/login`, `/api/auth/google`, `GET /api/auth/me` | Đăng ký, đăng nhập JWT & Google OAuth2 |
+| **Notebooks** | `GET/POST /api/notebooks`, `PATCH/DELETE /api/notebooks/{id}` | Quản lý Sổ tay (đồng bộ PostgreSQL + Neo4j) |
+| **Sources** | `POST /api/notebooks/{id}/sources/upload`, `/url`, `GET/DELETE .../sources/{sid}` | Upload PDF/DOCX/Ảnh OCR, cào URL, xem file |
+| **Chat RAG** | `POST /api/notebooks/{id}/chat` (SSE), `/chat/sync` (JSON), `GET/DELETE /chat/history` | Hỏi đáp Hybrid GraphRAG streaming & sync |
+| **Graph** | `GET /api/notebooks/{id}/graph` | Truy xuất nút & cạnh Đồ thị tri thức Neo4j |
+| **Study** | `GET/POST /api/notebooks/{id}/study/summary`, `/study/quiz` | Tóm tắt đa tầng & Sinh Quiz AI (Cache DB) |
+| **Groups** | `GET/POST /api/groups`, `POST /api/groups/join`, `POST /api/groups/{gid}/notebooks` | Nhóm học tập, mã mời 6 ký tự, chia sẻ Zero-Token |
+| **Battle** | `POST /api/battle/rooms`, `POST /api/battle/{pin}/join`, `/start`, `/answer`, `GET /api/battle/{pin}` | Phòng đấu Quiz mã PIN 6 số, đồng bộ đồng hồ server |
+| **System** | `GET /api/health` | Kiểm tra trạng thái server & danh sách LLM đang bật |
+
+---
+
+## 🔧 Biến Môi Trường Mẫu ([backend/.env.example](backend/.env.example))
+
 ```env
-# Google Gemini
+# Multi-LLM APIs (Auto-Fallback: Gemini -> Groq -> OpenAI)
 GEMINI_API_KEY=your_gemini_api_key_here
+GROQ_API_KEY=
+GROQ_MODEL=llama-3.3-70b-versatile
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+LLM_PROVIDER=auto
 
-# PostgreSQL
+# Databases
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/notebooklm
-
-# Neo4j
 NEO4J_URI=bolt://localhost:7687
 NEO4J_USERNAME=neo4j
 NEO4J_PASSWORD=neo4j_password
 
-# RAG Settings
-CHAT_MODEL=gemini-2.5-flash
+# Embedding ("local" = model tự fine-tune 768-dim | "gemini" = API 768-dim cho Cloud nhẹ)
 EMBEDDING_PROVIDER=local
 LOCAL_EMBEDDING_MODEL_PATH=../model/vietnamese-embedding-finetuned
 LOCAL_EMBEDDING_DEVICE=cpu
-EMBEDDING_MODEL=models/gemini-embedding-001
-CHUNK_SIZE=1000
-CHUNK_OVERLAP=200
-RAG_TOP_K=5
 
-# PaddleOCR
-PADDLE_OCR_LANG=vi
-PADDLE_USE_GPU=false
-
-# Auth (JWT)
+# Auth & CORS
 JWT_SECRET_KEY=change-me-to-a-strong-random-secret-key
-ACCESS_TOKEN_EXPIRE_MINUTES=10080
-
-# Google OAuth2 (optional)
-GOOGLE_CLIENT_ID=your_google_client_id
-
-# CORS
-CORS_ORIGINS=http://localhost:3000
+CORS_ORIGINS=http://localhost:3000,http://localhost:8081
 ```
-
-### Frontend (`.env.local`)
-```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
-```
-
----
-
-## 🧪 Testing & Đánh Giá
-
-```bash
-# Unit tests backend
-cd backend
-uv run pytest tests/ -v
-
-# Đánh giá RAGAS
-uv run python evaluate_ragas.py
-
-# Xuất báo cáo Excel
-uv run python generate_evaluation_excel.py
-```
-
----
-
-## 🛠️ Tóm Tắt Công Nghệ
-
-```
-Backend:   Python 3.12 · FastAPI · SQLAlchemy · asyncpg · LangChain
-           Gemini 2.5 Flash · Gemini Embedding 001 · PaddleOCR PP-OCRv4
-           Neo4j 5.12 · PostgreSQL 16 · PyJWT · bcrypt · httpx · PyMuPDF
-
-Frontend:  Next.js 15 · React 19 · TailwindCSS 3 · react-force-graph-2d
-           lucide-react · clsx · Google Fonts (Inter)
-
-Infra:     Docker Compose · Neo4j APOC · RAGAS evaluation
-```
-
----
-
-*Được phát triển như đề tài thực tập — DocuGraph RAG v0.1.0*
